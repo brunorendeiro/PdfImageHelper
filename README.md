@@ -67,17 +67,23 @@ Wrong or missing password on an encrypted PDF returns a clear
 
 ### OCR quality
 
-Before OCR, images are upscaled (if their long edge is under ~2200px) and
-converted to grayscale — this measurably improves results on photographed
-documents (e.g. a phone photo of a payslip), where the actual document
-content is often much smaller in pixel terms than the full image once
-background is accounted for. On one test document this took OCR output
-from 0 characters to full field-level extraction (name, surname, sex,
-nationality on a South African ID card).
+Before OCR, images are deskewed (Leptonica's own skew estimator — already
+bundled, since it's what Tesseract itself depends on), upscaled (if their
+long edge is under ~2200px), and converted to grayscale. Deskewing only
+corrects rotation; if the estimator isn't confident there's a skew to fix,
+it safely leaves the image unchanged rather than guessing. Upscaling
+measurably improves results on photographed documents (e.g. a phone photo
+of a payslip), where the actual document content is often much smaller in
+pixel terms than the full image once background is accounted for. On one
+test document this took OCR output from 0 characters to full field-level
+extraction (name, surname, sex, nationality on a South African ID card).
 
 OCR accuracy still depends on source image quality — a blurry, low-light
 phone photo won't OCR as cleanly as a proper scan, no matter how good the
-preprocessing. If OCR quality matters for a given flow, encourage flatter,
+preprocessing (deskewing a blurry photo doesn't sharpen it — confirmed
+against a low-quality test payslip, where OCR output was unchanged before
+and after adding deskew, since that particular photo isn't actually
+tilted). If OCR quality matters for a given flow, encourage flatter,
 better-lit photos, enforce a minimum resolution, or scan instead of
 photographing.
 

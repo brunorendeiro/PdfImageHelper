@@ -465,3 +465,34 @@ fazer polling até o resultado estar pronto — o mesmo padrão que o
 `NewRequest`/`RequestId` já usa para outra coisa, aplicado aqui à duração
 do processamento em vez de ao tamanho do payload. Fica como trabalho
 futuro, não resolvido nesta sessão.
+
+## 15. `AccessViolationException` em `PdfPig.NameToken.Create` sob QEMU
+local — confirmado como falso positivo, não reproduz em hardware real
+
+Ao testar o deskew (ver README, secção "OCR quality"), 4 ficheiros PDF
+diferentes ("3 month bank statement" ×3 idênticos, 2 ficheiros
+"account_statement...", "payslips_encrypted.pdf") rebentaram o processo
+inteiro com `System.AccessViolationException` dentro de
+`UglyToad.PdfPig.Tokens.NameToken.Create` — sempre o mesmo ponto do
+código (o cache de interning de nomes do PdfPig), mas com sinal Unix
+diferente a cada corrida no mesmo ficheiro (`Aborted` vs `Segmentation
+fault`), o que é a assinatura clássica de um bug de tradução de código
+sob emulação QEMU (x86_64 emulado em Mac ARM), não um bug determinístico
+no código gerido. Um dos crashes ocorreu mesmo dentro de
+`String.GetNonRandomizedHashCode()`, reforçando a suspeita: hashing de
+strings usa instruções vetorizadas (SSE4.2/AVX) que o QEMU por vezes
+traduz incorretamente.
+
+**Confirmado como falso positivo**: o ficheiro "3 month bank statement"
+que rebentava sempre localmente foi testado diretamente contra o
+ambiente real (`indigo-dev.outsystems.app`, via Playwright) e extraiu o
+texto perfeitamente, sem qualquer erro — a primeira tentativa falhou por
+um motivo completamente à parte (timeout de ligação SSL ao Postgres,
+visível nos `app_logs`, nada a ver com o PdfPig), e a segunda tentativa
+teve sucesso total.
+
+**Lição**: um crash só visível sob QEMU local não é, por si, motivo para
+alterar o código de produção — mas também não deve ser ignorado sem
+verificação. O teste decisivo é sempre contra o ambiente real, nunca
+contra a emulação local isolada. Já é a segunda vez nesta sessão que este
+padrão exato acontece (ver secção 10 sobre o runtime AL2023 vs Debian).

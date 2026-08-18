@@ -359,35 +359,58 @@ namespace DocLens
         }
 
         /// <summary>
-        /// Upscales and grayscales an image before OCR. Photographed
-        /// documents (a phone photo of a payslip on a table, as opposed to
-        /// a flatbed scan) often have a low effective character resolution
-        /// once the surrounding background is accounted for — Tesseract
-        /// then silently returns empty text instead of an error. Upscaling
-        /// small images measurably recovers text that would otherwise be
-        /// missed entirely; it's a no-op for images that are already large.
+        /// Deskews, upscales and grayscales an image before OCR. Phone
+        /// photos of documents (as opposed to flatbed scans) are almost
+        /// never perfectly aligned with the frame, and even a few degrees
+        /// of rotation measurably hurts Tesseract's line-by-line character
+        /// recognition. Leptonica's own skew estimator (already bundled —
+        /// it's the library Tesseract itself depends on, no new
+        /// dependency) detects the dominant text angle and rotates the
+        /// image straight; if it isn't confident enough to find a skew, it
+        /// safely returns an unchanged clone instead of guessing.
+        ///
+        /// Deskewing happens first, at native resolution — skew detection
+        /// is more reliable before the image is scaled up or down.
+        ///
+        /// Upscaling (if the long edge is under ~2200px) and grayscale
+        /// conversion follow. Photographed documents often have a low
+        /// effective character resolution once the surrounding background
+        /// is accounted for — Tesseract then silently returns empty text
+        /// instead of an error. Upscaling small images measurably recovers
+        /// text that would otherwise be missed entirely; it's a no-op for
+        /// images that are already large.
         /// </summary>
         private static Tess.Pix PrepareForOcr(Tess.Pix pix)
         {
-            const int targetLongEdge = 2200;
-            int longEdge = Math.Max(pix.Width, pix.Height);
+            var deskewed = pix.Deskew();
 
-            Tess.Pix scaled = pix;
+            const int targetLongEdge = 2200;
+            int longEdge = Math.Max(deskewed.Width, deskewed.Height);
+
+            Tess.Pix scaled = deskewed;
             if (longEdge > 0 && longEdge < targetLongEdge)
             {
                 float scale = (float)targetLongEdge / longEdge;
-                scaled = pix.Scale(scale, scale);
+                scaled = deskewed.Scale(scale, scale);
             }
 
             if (scaled.Depth <= 8)
             {
+                if (!ReferenceEquals(scaled, deskewed))
+                {
+                    deskewed.Dispose();
+                }
                 return scaled;
             }
 
             var gray = scaled.ConvertRGBToGray();
-            if (!ReferenceEquals(scaled, pix))
+            if (!ReferenceEquals(scaled, deskewed))
             {
                 scaled.Dispose();
+            }
+            if (!ReferenceEquals(deskewed, pix))
+            {
+                deskewed.Dispose();
             }
 
             return gray;
