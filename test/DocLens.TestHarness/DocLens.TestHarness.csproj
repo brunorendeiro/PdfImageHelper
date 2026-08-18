@@ -1,11 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\PdfImageHelper\PdfImageHelper.csproj" />
+    <ProjectReference Include="..\..\src\DocLens\DocLens.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\..\src\PdfImageHelper\tessdata\**" LinkBase="tessdata" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\DocLens\tessdata\**" LinkBase="tessdata" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <PropertyGroup>

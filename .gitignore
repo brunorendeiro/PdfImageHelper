@@ -8,8 +8,8 @@ dist/
 
 # Local-testing-only trained data and native binaries (large, regenerable —
 # see docs/ODC-EXTERNAL-LIBRARY-NOTES.md for how to rebuild them)
-src/PdfImageHelper/tessdata/
-src/PdfImageHelper/native/
-src/PdfImageHelper/x64/
+src/DocLens/tessdata/
+src/DocLens/native/
+src/DocLens/x64/
 
 .DS_Store

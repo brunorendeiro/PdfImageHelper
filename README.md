@@ -1,12 +1,13 @@
-# PdfImageHelper
+# DocLens
 
-An OutSystems Developer Cloud (ODC) External Library for reliable text and
-image extraction from PDFs and standalone images — built as a drop-in
+An OutSystems Developer Cloud (ODC) External Library for reliable text
+extraction from PDFs and standalone images — built as a drop-in
 replacement for the parts of [TEXTractor](https://www.outsystems.com/forge/component-overview/22656/textractor-odc)
 that were crashing.
 
 Not tied to any specific app or flow. Usable from any ODC app or library
-that needs to read text out of a document, or pull images out of a PDF.
+that needs to read text out of a document, whether it's a normal PDF, a
+scanned/photographed page with no text layer, or a standalone image.
 
 ## The bug this fixes
 
@@ -30,10 +31,10 @@ immediately. TEXTractor is closed-source (built on a modified fork of
 [Toxy](https://github.com/nissl-lab/toxy)), so the bug can't be patched
 directly.
 
-**Root-cause fix**, in `PdfImageHelper.TryGetImageBytes`: every embedded
-image is checked for a zlib header before being treated as JPEG data, and
-inflated first if needed. Confirmed against 10 real documents from the
-affected flow, including every file that crashed TEXTractor.
+**Root-cause fix**, in `DocLens.TryGetImageBytes`: every embedded image
+used internally for OCR is checked for a zlib header before being treated
+as JPEG data, and inflated first if needed. Confirmed against real
+documents that reliably crashed TEXTractor.
 
 ## What it does
 
@@ -42,16 +43,20 @@ affected flow, including every file that crashed TEXTractor.
 | `ReadTextFromPdf` | PDF bytes, password, OCR language | Text — native text layer where available, OCR (Tesseract) fallback per page otherwise |
 | `ReadTextFromPdfFromUrl` | Same, but downloads the PDF from a URL first | Same |
 | `ReadTextFromImage` | Standalone image bytes (JPEG/PNG/TIFF/BMP/GIF/WEBP) | OCR text — same OCR path used internally for image-only PDF pages |
-| `ExtractImagesFromPdf` | PDF bytes, password | Every embedded image, decoded correctly regardless of filter chain |
-| `ExtractImagesFromPdfFromUrl` | Same, but downloads the PDF from a URL first | Same |
+| `ReadTextFromImageFromUrl` | Same, but downloads the image from a URL first | Same |
 
-All actions accept a `fileName` (used only to make error messages
-traceable) and return `(bool Success, ..., string ErrorMessage)` — nothing
-throws out to the caller; failures are always reported via `ErrorMessage`.
+That's the whole surface, by design — four actions, one job each: get
+text out of a PDF or an image, inline or by URL. All of them accept a
+`fileName` (used only to make error messages traceable) and return
+`(bool Success, ..., string ErrorMessage)` — nothing throws out to the
+caller; failures are always reported via `ErrorMessage`.
 
 The `*FromUrl` variants exist because ODC External Library actions have a
 5.5MB inline payload limit; TEXTractor documents the same pattern as
-`_FromREST`/`_WithREST` action suffixes.
+`_FromREST`/`_WithREST` action suffixes. Above that size, host the file
+somewhere reachable by URL (e.g. a Binary Data entity attribute) and use
+the `*FromUrl` action instead — the library downloads it itself, so
+there's no practical size ceiling beyond normal execution limits.
 
 ### Password-protected PDFs
 
@@ -66,33 +71,29 @@ Before OCR, images are upscaled (if their long edge is under ~2200px) and
 converted to grayscale — this measurably improves results on photographed
 documents (e.g. a phone photo of a payslip), where the actual document
 content is often much smaller in pixel terms than the full image once
-background is accounted for. On one of the test documents this took OCR
-output from 0 characters to full field-level extraction (name, surname,
-sex, nationality on a South African ID card).
+background is accounted for. On one test document this took OCR output
+from 0 characters to full field-level extraction (name, surname, sex,
+nationality on a South African ID card).
 
-**Known limitation**: `payslip.pdf` in the test set is a blurry, low-
-resolution phone photo of a payslip on a table. No reasonable
-preprocessing recovers clean text from it — this is a source-image-quality
-problem, not a code bug. If this matters, the capture flow that produces
-these images should enforce a minimum resolution / encourage a flatter,
-closer photo, or documents should be scanned rather than photographed.
+OCR accuracy still depends on source image quality — a blurry, low-light
+phone photo won't OCR as cleanly as a proper scan, no matter how good the
+preprocessing. If OCR quality matters for a given flow, encourage flatter,
+better-lit photos, enforce a minimum resolution, or scan instead of
+photographing.
 
 ## Project layout
 
 ```
-src/PdfImageHelper/            The ODC External Library itself
-  IPdfImageHelper.cs           Interface — the ODC-facing contract
-  PdfImageHelper.cs            Implementation
-  Structures/ExtractedImage.cs Output structure for extracted images
-  tessdata/                    Local-testing-only trained data (eng, por)
+src/DocLens/              The ODC External Library itself
+  IDocLens.cs              Interface — the ODC-facing contract
+  DocLens.cs                Implementation
+  tessdata/                Local-testing-only trained data (eng, por)
 
-test/PdfImageHelper.TestHarness/  Console harness — runs both text and
-                                    image extraction against every PDF in
-                                    Files/ and reports pass/fail per file
+test/DocLens.TestHarness/ Console harness — runs text extraction against
+                            every PDF in Files/ and reports pass/fail
 
-Files/                          Real-world test documents (not committed to
-                                 the repo — see .gitignore; these are the
-                                 actual documents used to validate the fix)
+Files/                     Real-world test documents (not committed to
+                            the repo — see .gitignore)
 ```
 
 ## Building and testing locally
@@ -100,7 +101,7 @@ Files/                          Real-world test documents (not committed to
 Requires the .NET 8 SDK.
 
 ```bash
-cd test/PdfImageHelper.TestHarness
+cd test/DocLens.TestHarness
 dotnet build
 dotnet run --no-build
 ```
@@ -127,36 +128,20 @@ Then always run with:
 DYLD_LIBRARY_PATH=/opt/homebrew/lib dotnet run --no-build
 ```
 
-**This step is not needed for ODC deployment.** TEXTractor's own
-documentation confirms Tesseract 5 runs "entirely in-memory within the
-server context" on ODC's Linux runtime without any special native binary
-setup — the container already has what it needs.
-
-### Test results (last full run, 10/10 documents)
-
-All 10 real documents from the affected flow pass both text and image
-extraction, including every file that used to crash TEXTractor:
-
-- `3 month bank statement A/B/.pdf` — previously crashed on image load;
-  now extracts 16 images per copy + ~9,100 characters of OCR'd bank
-  statement text
-- `ID  A.pdf`, `ID.pdf` — previously crashed; now OCR extracts real ID
-  field data (surname, names, sex, nationality, ID number)
-- `payslip.pdf` — previously crashed; image now extracts cleanly, OCR
-  recovers partial text (source photo is low quality — see above)
-- `account_statement_*.pdf`, `Bejane pay *.pdf`, `payslips.pdf` — already
-  worked before, still work, confirming no regression
+**This step is not needed for ODC deployment** — the real Linux runtime
+ships its own bundled native binaries (see below).
 
 ## Deploying to ODC
 
-1. **Build the release DLL**:
+1. **Build the release DLL for the real target runtime**:
    ```bash
-   cd src/PdfImageHelper
-   dotnet build -c Release
+   cd src/DocLens
+   dotnet publish -c Release -r linux-x64 --self-contained false
    ```
 
-2. **Package as a ZIP** per the [ODC External Libraries SDK](https://success.outsystems.com/documentation/outsystems_developer_cloud/building_apps/extend_your_apps_with_custom_code/)
-   convention (the built DLL + its dependencies).
+2. **Package as a ZIP** — the built DLL + its dependencies at the zip
+   root, per the [ODC External Libraries SDK](https://success.outsystems.com/documentation/outsystems_developer_cloud/building_apps/extend_your_apps_with_custom_code/)
+   convention.
 
 3. **Trained data for OCR** — `eng.traineddata`/`por.traineddata` (from
    [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast), ~6MB
@@ -165,16 +150,8 @@ extraction, including every file that used to crash TEXTractor:
    copies them there automatically (see the `.csproj`), and
    `TessDataPath` already defaults to `AppContext.BaseDirectory/tessdata`,
    which resolves correctly since External Libraries run as their own
-   isolated Lambda function with their own bundled files.
-
-   An earlier version of this doc suggested adding them as ODC App
-   Resources instead (mirroring how TEXTractor's own docs describe it).
-   That was never actually verified to work for an External Library
-   specifically — App Resources are a mechanism for the *app*, and
-   whether they're filesystem-visible to a separately-deployed External
-   Library Lambda is unconfirmed. Bundling inside the library's own zip
-   is simpler and uses the exact same proven mechanism as the native
-   libraries, so that's the approach actually used here.
+   isolated Lambda function with their own bundled files. No separate
+   app-side resource setup needed.
 
 4. **Upload and publish** the external library via the ODC Portal
    (*Integrate → External Logic → Create library*), or via the
@@ -187,52 +164,42 @@ extraction, including every file that used to crash TEXTractor:
 
 ## Deployment status
 
-**Published to a real ODC tenant's Development environment**, library
-`PdfImageHelper`, all actions + `ExtractedImage` structure confirmed live
-via the ODC Portal and cross-checked through the ODC REST API.
+**Published and confirmed working end-to-end on a real ODC tenant**,
+library `DocLens`, all 4 actions live. OCR verified with real extracted
+text (not just "no crash") directly against the production runtime, not
+inferred from local testing.
 
-Before publishing, the native library loading approach (see "Linux native
-libraries" below) was validated end-to-end against a real linux-x64
-container (Docker, `mcr.microsoft.com/dotnet/runtime:8.0`), not just
-inferred from TEXTractor's documented behavior — including the fixed-point
-preload workaround for `LD_LIBRARY_PATH` having no effect when set from
-managed code after process start. See
-`docs/ODC-EXTERNAL-LIBRARY-NOTES.md` for the full story, reusable for the
-next ODC component with native dependencies.
+### Linux native libraries (Tesseract/Leptonica) — the real story
 
-The published package includes `tessdata/` (see step 3 of "Deploying to
-ODC" above) so OCR works out of the box — no separate app-level resource
-setup required.
+The `Tesseract` NuGet package only bundles Windows binaries, and getting
+OCR working correctly on ODC's actual runtime took three separate fixes,
+each found by testing against the real environment rather than assuming:
 
-### Linux native libraries (Tesseract/Leptonica)
-
-The `Tesseract` NuGet package only bundles Windows binaries. Getting OCR
-working on ODC's real runtime required:
-
-1. Confirming what that runtime actually *is* — ODC External Libraries
+1. **Confirming what the runtime actually *is*.** ODC External Libraries
    run as AWS Lambda functions on **Amazon Linux 2023**, not a generic
-   Linux/Debian image. Found via a small diagnostic action
-   (`DiagnoseEnvironment`) called directly against the live environment
-   rather than assumed. An earlier attempt built against a Debian
-   bookworm container, which looked identical locally but crashed in
-   production (native ABI mismatch) — see `docs/ODC-EXTERNAL-LIBRARY-NOTES.md`
-   for the full story.
-2. Compiling `libtesseract`/`liblept` `.so` (and their transitive
-   dependency closure — libjpeg, libpng, libtiff, giflib, libwebp,
-   openjpeg2) from source inside a real `amazonlinux:2023` container,
-   since neither NuGet nor that distro's package repos provide them.
-3. Discovering that `LD_LIBRARY_PATH` set from C# code has no effect —
-   Linux's dynamic linker only reads it once, very early at process
-   startup, before any of our code runs.
-4. Working around that by explicitly pre-loading every dependency `.so` by
-   absolute path via `NativeLibrary.Load()` in a fixed-point loop
-   (`PdfImageHelper.EnsureLinuxNativeLibrariesLoaded`), so each library is
-   already resident in the process by the time Tesseract's own loader
-   tries to `dlopen` it.
+   Linux/Debian image — found via a small diagnostic action called
+   directly against the live environment. An earlier attempt built
+   against a Debian bookworm container, which looked identical locally
+   but crashed in production (native ABI mismatch).
+2. **Compiling `libtesseract`/`liblept` from source** inside a real
+   `amazonlinux:2023` container (neither NuGet nor that distro's package
+   repos provide them), stripped of debug symbols (~15MB total).
+3. **`libdl` doesn't exist as a separate file on Amazon Linux 2023.**
+   Since glibc 2.34, `dlopen`/`dlsym`/etc. live directly in `libc.so.6`;
+   AL2023 dropped the old `libdl.so.2` compatibility stub entirely
+   (Debian still ships it, which is why this only surfaced against the
+   real target). Fixed via `NativeLibrary.SetDllImportResolver`,
+   redirecting `libdl` lookups straight to `libc.so.6`.
 
-This is bundled in `src/PdfImageHelper/native/linux-x64/` (~15MB
-uncompressed after stripping debug symbols, ~21MB inside the full
-compressed upload zip — well under ODC Portal's 90MB upload limit).
+Also needed: explicitly pre-loading every native dependency by absolute
+path via `NativeLibrary.Load()` in a fixed-point loop
+(`DocLens.EnsureLinuxNativeLibrariesLoaded`), since `LD_LIBRARY_PATH` set
+from managed C# code has no effect — Linux's dynamic linker only reads it
+once, very early at process startup, before any of this code runs.
+
+See `docs/ODC-EXTERNAL-LIBRARY-NOTES.md` for the full story, including how
+each of these was actually diagnosed (not guessed) — reusable notes for
+the next ODC component with native dependencies.
 
 ## Known follow-ups
 
@@ -242,12 +209,10 @@ compressed upload zip — well under ODC Portal's 90MB upload limit).
   supports `net10.0`; this just needs a rebuild with
   `<TargetFramework>net10.0</TargetFramework>` and a republish once
   convenient, well before the deadline.
-- `Structures.ExtractedImage` doesn't include OCR'd text per image — if a
-  caller wants both the raw image and its OCR text in one call, that would
-  need a small addition.
-- The occasional segfault seen while testing large/complex PDFs under
-  Docker's x86_64 emulation on Apple Silicon (see notes doc) is believed
-  to be a QEMU emulation artifact, not a real bug — it moved to a
-  different, smaller file when JIT settings changed, which a genuine data-
-  dependent bug wouldn't do. Worth keeping an eye on with real multi-page
-  bank-statement-style documents on the actual tenant, just in case.
+- A real crash was found in image-extraction logic on one large,
+  complex PDF under local Docker/QEMU emulation testing. Raw
+  image-extraction (`ExtractImagesFromPdf`) was removed from the public
+  interface entirely rather than shipped with a known crash — the
+  library now only ever returns text, which sidesteps the issue and
+  keeps the API surface small and focused. Worth investigating properly
+  before ever re-adding an image-extraction action.

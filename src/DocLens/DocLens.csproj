@@ -27,7 +27,7 @@
          x64/libleptonica-1.82.0.so and x64/libtesseract50.so are the exact
          names/location the Tesseract package's own native loader looks
          for; native/linux-x64/** is pre-loaded explicitly by
-         PdfImageHelper.EnsureLinuxNativeLibrariesLoaded() to satisfy their
+         DocLens.EnsureLinuxNativeLibrariesLoaded() to satisfy their
          transitive dependencies, since LD_LIBRARY_PATH set from managed
          code has no effect once the process has already started. See
          docs/ODC-EXTERNAL-LIBRARY-NOTES.md for the full story. -->

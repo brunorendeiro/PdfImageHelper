@@ -41,7 +41,7 @@ if (File.Exists(passwordFile))
     }
 }
 
-var helper = new PdfImageHelper.PdfImageHelper();
+var helper = new DocLens.DocLens();
 int passCount = 0;
 int failCount = 0;
 
@@ -68,25 +68,7 @@ foreach (var path in pdfFiles)
         Console.WriteLine($"  [TEXT FAIL]  {textError}");
     }
 
-    // --- Image extraction ---
-    var imageStopwatch = Stopwatch.StartNew();
-    bool imagesOk = helper.ExtractImagesFromPdf(bytes, password, fileName, out var images, out var imagesError);
-    imageStopwatch.Stop();
-
-    if (imagesOk)
-    {
-        Console.WriteLine($"  [IMAGES OK]  {images.Count,3} image(s) in {imageStopwatch.ElapsedMilliseconds,5} ms" +
-            (images.Count > 0
-                ? " — " + string.Join(", ", images.Select(i => $"p{i.PageNumber}:{i.Width}x{i.Height}:{i.MimeType}"))
-                : string.Empty));
-    }
-    else
-    {
-        Console.WriteLine($"  [IMAGES FAIL] {imagesError}");
-    }
-
-    bool overallOk = textOk && imagesOk;
-    if (overallOk) passCount++; else failCount++;
+    if (textOk) passCount++; else failCount++;
 
     Console.WriteLine();
 }
@@ -106,20 +88,17 @@ if (encryptedPath is not null)
     Console.WriteLine();
 }
 
-// --- Standalone image OCR: same image, extracted once, fed straight to ReadTextFromImage ---
-var imageSourcePath = Path.Combine(filesDir, "payslip.pdf");
+// --- Standalone image OCR ---
+var imageSourcePath = Path.Combine(filesDir, "unnamed.png");
 if (File.Exists(imageSourcePath))
 {
     Console.WriteLine("=== ReadTextFromImage (standalone image, not wrapped in a PDF) ===");
-    var pdfBytes = File.ReadAllBytes(imageSourcePath);
-    if (helper.ExtractImagesFromPdf(pdfBytes, string.Empty, "payslip.pdf", out var extracted, out _) && extracted.Count > 0)
-    {
-        bool imgTextOk = helper.ReadTextFromImage(extracted[0].ImageBytes, "payslip_page1.jpg", string.Empty, out var imgText, out var imgErr);
-        Console.WriteLine(imgTextOk
-            ? $"  [STANDALONE IMAGE OK] {imgText.Length} chars"
-            : $"  [STANDALONE IMAGE FAIL] {imgErr}");
-        if (!imgTextOk) failCount++;
-    }
+    var imageBytes = File.ReadAllBytes(imageSourcePath);
+    bool imgTextOk = helper.ReadTextFromImage(imageBytes, "unnamed.png", string.Empty, out var imgText, out var imgErr);
+    Console.WriteLine(imgTextOk
+        ? $"  [STANDALONE IMAGE OK] {imgText.Length} chars"
+        : $"  [STANDALONE IMAGE FAIL] {imgErr}");
+    if (!imgTextOk) failCount++;
     Console.WriteLine();
 }
 

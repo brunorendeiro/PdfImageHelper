@@ -9,15 +9,15 @@ using PdfPigContent = UglyToad.PdfPig.Content;
 using PdfPigTextExtractor = UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor.ContentOrderTextExtractor;
 using Tess = Tesseract;
 
-namespace PdfImageHelper
+namespace DocLens
 {
     /// <summary>
-    /// Implements <see cref="IPdfImageHelper"/> using PdfPig for PDF
+    /// Implements <see cref="IDocLens"/> using PdfPig for PDF
     /// parsing/text/image extraction, Tesseract for OCR of scanned pages,
     /// and PDFtoImage (PDFium) as a last-resort full-page rasterizer when
     /// no usable embedded image can be found on a textless page.
     /// </summary>
-    public class PdfImageHelper : IPdfImageHelper
+    public class DocLens : IDocLens
     {
         /// <summary>
         /// Folder containing the Tesseract .traineddata files (eng.traineddata,
@@ -184,149 +184,18 @@ namespace PdfImageHelper
             return ReadTextCore(pdf, password, fileName, ocrLanguage, out text, out errorMessage);
         }
 
-        public bool ReadTextFromImage(byte[] image, string fileName, string ocrLanguage, out string text, out string errorMessage)
+        public bool ReadTextFromImage(byte[] image, string fileName, string ocrLanguage, out string text, out string errorMessage) =>
+            ReadTextFromImageCore(image, fileName, ocrLanguage, out text, out errorMessage);
+
+        public bool ReadTextFromImageFromUrl(string fileUrl, string fileName, string ocrLanguage, out string text, out string errorMessage)
         {
             text = string.Empty;
-            errorMessage = string.Empty;
-            string label = string.IsNullOrEmpty(fileName) ? "the image" : fileName;
-            string language = string.IsNullOrWhiteSpace(ocrLanguage) ? TesseractLanguages : ocrLanguage;
-
-            if (image is null || image.Length == 0)
-            {
-                errorMessage = $"The content of {label} is empty.";
-                return false;
-            }
-
-            if (!OcrEnabled)
-            {
-                errorMessage = "OCR is temporarily disabled.";
-                return false;
-            }
-
-            try
-            {
-                text = RunOcr(image, language);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                errorMessage = $"Failed to run OCR on {label}: {DescribeException(ex)}";
-                return false;
-            }
-        }
-
-        public string DiagnoseEnvironment()
-        {
-            var sb = new StringBuilder();
-
-            void Line(string label, string value) => sb.Append(label).Append(": ").Append(value).Append('\n');
-
-            Line("OSDescription", System.Runtime.InteropServices.RuntimeInformation.OSDescription);
-            Line("OSArchitecture", System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString());
-            Line("ProcessArchitecture", System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString());
-            Line("FrameworkDescription", System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
-            Line("IsLinux", System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Linux).ToString());
-            Line("BaseDirectory", AppContext.BaseDirectory);
-
-            try
-            {
-                Line("os-release.exists", File.Exists("/etc/os-release").ToString());
-                if (File.Exists("/etc/os-release"))
-                {
-                    Line("os-release.content", File.ReadAllText("/etc/os-release").Replace("\n", " | "));
-                }
-            }
-            catch (Exception ex)
-            {
-                Line("os-release.error", ex.Message);
-            }
-
-            try
-            {
-                var glibcCandidates = new[] { "/lib/x86_64-linux-gnu/libc.so.6", "/usr/lib/x86_64-linux-gnu/libc.so.6", "/lib64/libc.so.6" };
-                foreach (var candidate in glibcCandidates)
-                {
-                    if (File.Exists(candidate))
-                    {
-                        var info = new FileInfo(candidate);
-                        Line("libc.found", $"{candidate} ({info.Length} bytes, resolved: {(IsSymlink(candidate) ? ResolveSymlink(candidate) : "not a symlink")})");
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Line("libc.error", ex.Message);
-            }
-
-            Line("LinuxNativeLibraryPath", LinuxNativeLibraryPath);
-            try
-            {
-                bool exists = Directory.Exists(LinuxNativeLibraryPath);
-                Line("LinuxNativeLibraryPath.exists", exists.ToString());
-                if (exists)
-                {
-                    var files = Directory.GetFiles(LinuxNativeLibraryPath, "*.so*");
-                    Line("LinuxNativeLibraryPath.fileCount", files.Length.ToString());
-                    Line("LinuxNativeLibraryPath.sample", string.Join(", ", files.Take(10).Select(Path.GetFileName)));
-                }
-            }
-            catch (Exception ex)
-            {
-                Line("LinuxNativeLibraryPath.error", ex.Message);
-            }
-
-            try
-            {
-                Line("x64Dir.exists", Directory.Exists(Path.Combine(AppContext.BaseDirectory, "x64")).ToString());
-                if (Directory.Exists(Path.Combine(AppContext.BaseDirectory, "x64")))
-                {
-                    var files = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "x64"));
-                    Line("x64Dir.contents", string.Join(", ", files.Select(Path.GetFileName)));
-                }
-            }
-            catch (Exception ex)
-            {
-                Line("x64Dir.error", ex.Message);
-            }
-
-            try
-            {
-                Line("BaseDirectory.contents", string.Join(", ", Directory.GetFileSystemEntries(AppContext.BaseDirectory).Select(Path.GetFileName)));
-            }
-            catch (Exception ex)
-            {
-                Line("BaseDirectory.error", ex.Message);
-            }
-
-            return sb.ToString();
-        }
-
-        private static bool IsSymlink(string path) => new FileInfo(path).LinkTarget is not null;
-
-        private static string ResolveSymlink(string path)
-        {
-            try
-            {
-                return new FileInfo(path).ResolveLinkTarget(true)?.FullName ?? "unresolved";
-            }
-            catch (Exception ex)
-            {
-                return "error: " + ex.Message;
-            }
-        }
-
-        public bool ExtractImagesFromPdf(byte[] pdf, string password, string fileName, out List<Structures.ExtractedImage> images, out string errorMessage) =>
-            ExtractImagesCore(pdf, password, fileName, out images, out errorMessage);
-
-        public bool ExtractImagesFromPdfFromUrl(string fileUrl, string password, string fileName, out List<Structures.ExtractedImage> images, out string errorMessage)
-        {
-            images = new List<Structures.ExtractedImage>();
-            if (!TryDownload(fileUrl, fileName, out var pdf, out errorMessage))
+            if (!TryDownload(fileUrl, fileName, out var image, out errorMessage))
             {
                 return false;
             }
 
-            return ExtractImagesCore(pdf, password, fileName, out images, out errorMessage);
+            return ReadTextFromImageCore(image, fileName, ocrLanguage, out text, out errorMessage);
         }
 
         private static bool ReadTextCore(byte[] pdf, string password, string fileName, string ocrLanguage, out string text, out string errorMessage)
@@ -391,62 +260,33 @@ namespace PdfImageHelper
             }
         }
 
-        private static bool ExtractImagesCore(byte[] pdf, string password, string fileName, out List<Structures.ExtractedImage> images, out string errorMessage)
+        private static bool ReadTextFromImageCore(byte[] image, string fileName, string ocrLanguage, out string text, out string errorMessage)
         {
-            images = new List<Structures.ExtractedImage>();
+            text = string.Empty;
             errorMessage = string.Empty;
-            string label = string.IsNullOrEmpty(fileName) ? "the PDF" : fileName;
+            string label = string.IsNullOrEmpty(fileName) ? "the image" : fileName;
+            string language = string.IsNullOrWhiteSpace(ocrLanguage) ? TesseractLanguages : ocrLanguage;
 
-            if (pdf is null || pdf.Length == 0)
+            if (image is null || image.Length == 0)
             {
                 errorMessage = $"The content of {label} is empty.";
                 return false;
             }
 
+            if (!OcrEnabled)
+            {
+                errorMessage = "OCR is temporarily disabled.";
+                return false;
+            }
+
             try
             {
-                var parsingOptions = new PdfPig.ParsingOptions
-                {
-                    Password = password ?? string.Empty,
-                    UseLenientParsing = true
-                };
-
-                using var document = PdfPig.PdfDocument.Open(pdf, parsingOptions);
-
-                foreach (var page in document.GetPages())
-                {
-                    foreach (var pdfImage in page.GetImages())
-                    {
-                        if (!TryGetImageBytes(pdfImage, out var bytes, out var mimeType))
-                        {
-                            // Skip images we genuinely can't decode instead of
-                            // failing the whole document — one bad image (e.g.
-                            // an unsupported color space) shouldn't block every
-                            // other page from being processed.
-                            continue;
-                        }
-
-                        images.Add(new Structures.ExtractedImage
-                        {
-                            PageNumber = page.Number,
-                            MimeType = mimeType,
-                            ImageBytes = bytes,
-                            Width = pdfImage.WidthInSamples,
-                            Height = pdfImage.HeightInSamples
-                        });
-                    }
-                }
-
+                text = RunOcr(image, language);
                 return true;
-            }
-            catch (PdfPig.Exceptions.PdfDocumentEncryptedException)
-            {
-                errorMessage = $"{label} is password-protected and the supplied password is missing or incorrect.";
-                return false;
             }
             catch (Exception ex)
             {
-                errorMessage = $"Failed to extract images from {label}: {ex.Message}";
+                errorMessage = $"Failed to run OCR on {label}: {DescribeException(ex)}";
                 return false;
             }
         }

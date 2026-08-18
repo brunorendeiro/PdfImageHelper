@@ -1,7 +1,6 @@
-using System.Collections.Generic;
 using OutSystems.ExternalLibraries.SDK;
 
-namespace PdfImageHelper
+namespace DocLens
 {
     /// <summary>
     /// General-purpose, reliable text and image extraction from PDF files.
@@ -20,9 +19,9 @@ namespace PdfImageHelper
     /// always return, regardless of whether the source PDF has real text.
     /// </summary>
     [OSInterface(
-        Name = "PdfImageHelper",
+        Name = "DocLens",
         Description = "Reliable text and image extraction from PDF files, including scanned/image-only PDFs (via OCR) and password-protected PDFs.")]
-    public interface IPdfImageHelper
+    public interface IDocLens
     {
         /// <summary>
         /// Extracts text from a PDF. Uses the PDF's native text layer where
@@ -98,63 +97,26 @@ namespace PdfImageHelper
             out string errorMessage);
 
         /// <summary>
-        /// Extracts every embedded image from a PDF, correctly handling
-        /// chained filters (e.g. FlateDecode + DCTDecode) that some
-        /// extractors fail to decode.
-        /// </summary>
-        [OSAction(
-            Description = "Extracts every embedded image from a PDF, correctly handling chained filters (e.g. FlateDecode + DCTDecode) that some extractors fail to decode.",
-            ReturnName = "Success",
-            ReturnType = OSDataType.Boolean)]
-        bool ExtractImagesFromPdf(
-            [OSParameter(DataType = OSDataType.BinaryData, Description = "The PDF file content.")]
-            byte[] pdf,
-            [OSParameter(DataType = OSDataType.Text, Description = "Password for encrypted PDFs. Leave empty if the PDF is not password-protected.")]
-            string password,
-            [OSParameter(DataType = OSDataType.Text, Description = "Original file name, used only to make error messages easier to trace back to a specific document.")]
-            string fileName,
-            [OSParameter(Description = "The images extracted from the PDF, one entry per embedded image.")]
-            out List<Structures.ExtractedImage> images,
-            [OSParameter(DataType = OSDataType.Text, Description = "Error message if extraction failed; empty on success.")]
-            out string errorMessage);
-
-        /// <summary>
-        /// Same as <see cref="ExtractImagesFromPdf"/>, but downloads the
-        /// PDF from a URL instead of receiving it inline. Use this when the
+        /// Same as <see cref="ReadTextFromImage"/>, but downloads the image
+        /// from a URL instead of receiving it inline. Use this when the
         /// file is already stored externally, or when it may exceed the
         /// External Library input payload limit (5.5MB) for inline binary
         /// data.
         /// </summary>
         [OSAction(
-            Description = "Same as ExtractImagesFromPdf, but downloads the PDF from a URL instead of receiving it inline. Use this for files already stored externally or that may exceed the 5.5MB inline payload limit.",
+            Description = "Same as ReadTextFromImage, but downloads the image from a URL instead of receiving it inline. Use this for files already stored externally or that may exceed the 5.5MB inline payload limit.",
             ReturnName = "Success",
             ReturnType = OSDataType.Boolean)]
-        bool ExtractImagesFromPdfFromUrl(
-            [OSParameter(DataType = OSDataType.Text, Description = "URL to download the PDF file content from.")]
+        bool ReadTextFromImageFromUrl(
+            [OSParameter(DataType = OSDataType.Text, Description = "URL to download the image content from.")]
             string fileUrl,
-            [OSParameter(DataType = OSDataType.Text, Description = "Password for encrypted PDFs. Leave empty if the PDF is not password-protected.")]
-            string password,
             [OSParameter(DataType = OSDataType.Text, Description = "Original file name, used only to make error messages easier to trace back to a specific document.")]
             string fileName,
-            [OSParameter(Description = "The images extracted from the PDF, one entry per embedded image.")]
-            out List<Structures.ExtractedImage> images,
+            [OSParameter(DataType = OSDataType.Text, Description = "Tesseract OCR language code(s), e.g. \"eng\", \"por\" or \"eng+por\". Leave empty to use the default (eng+por).")]
+            string ocrLanguage,
+            [OSParameter(DataType = OSDataType.Text, Description = "The extracted text.")]
+            out string text,
             [OSParameter(DataType = OSDataType.Text, Description = "Error message if extraction or download failed; empty on success.")]
             out string errorMessage);
-
-        /// <summary>
-        /// Diagnostic-only action: reports OS/runtime details and checks
-        /// for the presence of the Linux native library bundle, without
-        /// touching Tesseract at all. Used to find out exactly what OS ODC
-        /// External Libraries actually run on, instead of guessing —
-        /// production crashes in the OCR path (uncatchable at the C#
-        /// level, ~2s into processing) suggest a native ABI mismatch
-        /// between the bundled Debian-extracted .so files and ODC's real
-        /// container, but that needs confirming, not assuming.
-        /// </summary>
-        [OSAction(
-            Description = "Diagnostic-only action: reports OS/runtime details and native library bundle presence, for troubleshooting the OCR crash. Does not touch Tesseract.",
-            ReturnName = "Report",
-            ReturnType = OSDataType.Text)]
-        string DiagnoseEnvironment();
     }
 }
