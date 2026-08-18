@@ -20,12 +20,26 @@ if (pdfFiles.Length == 0)
 
 Console.WriteLine($"Found {pdfFiles.Length} PDF file(s) in {filesDir}\n");
 
-// Password-protected test files (created for this harness) need their
-// password supplied; everything else is unprotected.
+// Password-protected test files need their password supplied; everything
+// else is unprotected. Loaded from Files/password.txt ("filename.pdf:
+// password" per line) so newly added encrypted test files don't need a
+// code change here.
 var passwords = new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 {
     ["payslips_encrypted.pdf"] = "test1234",
 };
+var passwordFile = Path.Combine(filesDir, "password.txt");
+if (File.Exists(passwordFile))
+{
+    foreach (var line in File.ReadAllLines(passwordFile))
+    {
+        var idx = line.IndexOf(':');
+        if (idx <= 0) continue;
+        var name = line[..idx].Trim();
+        var pw = line[(idx + 1)..].Trim();
+        if (name.Length > 0 && pw.Length > 0) passwords[name] = pw;
+    }
+}
 
 var helper = new PdfImageHelper.PdfImageHelper();
 int passCount = 0;
