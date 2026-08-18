@@ -119,6 +119,28 @@ namespace PdfImageHelper
                     return;
                 }
 
+                // glibc >= 2.34 (Amazon Linux 2023 ships 2.34) merged libdl's
+                // symbols (dlopen/dlsym/dlclose/...) directly into libc.so.6
+                // and no longer ships a separate libdl.so/libdl.so.2 file at
+                // all. Tesseract's own InteropDotNet loader still does
+                // [DllImport("libdl")], which .NET's default resolver can
+                // never satisfy on a system with no such file — no amount of
+                // pre-loading fixes that, since there's nothing to preload.
+                // Intercepting the resolution and redirecting it to libc.so.6
+                // (which now actually contains those symbols) is the correct
+                // fix for this specific glibc version, not a workaround.
+                System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(
+                    typeof(Tess.TesseractEngine).Assembly,
+                    (libraryName, assembly, searchPath) =>
+                    {
+                        if (libraryName.Equals("libdl", StringComparison.OrdinalIgnoreCase) ||
+                            libraryName.Equals("dl", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return System.Runtime.InteropServices.NativeLibrary.Load("libc.so.6");
+                        }
+                        return IntPtr.Zero;
+                    });
+
                 if (Directory.Exists(LinuxNativeLibraryPath))
                 {
                     var remaining = Directory.GetFiles(LinuxNativeLibraryPath, "*.so*").ToList();

@@ -322,3 +322,77 @@ componente (mesmo que documentada oficialmente, como no caso do
 TEXTractor) sem a testar contra o cenário real — "funciona para X" não
 implica "funciona para Y", especialmente quando X e Y correm em unidades
 de deployment diferentes.
+
+## 12. `libdl` desapareceu no glibc 2.34+ (Amazon Linux 2023 tem-no,
+Debian bookworm não repara) — e como testar isto localmente a sério
+
+Descoberto via o erro real (finalmente visível depois da correção da
+secção seguinte sobre `TargetInvocationException`):
+
+```
+DllNotFoundException: Unable to load shared library 'libdl' ...
+/var/task/GeneratedExternalLibrary/libdl.so: cannot open shared object file
+```
+
+**Causa**: a partir do glibc 2.34, as funções do `libdl` (`dlopen`,
+`dlsym`, `dlclose`, ...) foram fundidas diretamente dentro da própria
+`libc.so.6`. Alguns SOs mantêm um `libdl.so.2` vazio só para
+compatibilidade binária com executáveis antigos (o Debian bookworm, por
+exemplo, ainda o tem, apesar do seu glibc ser 2.36) — **o Amazon Linux
+2023 não o tem de todo**. O loader interno do pacote `Tesseract`
+(InteropDotNet) faz `[DllImport("libdl")]`, e isso nunca vai encontrar
+nada para carregar num sistema que genuinamente não tem esse ficheiro —
+não é um problema de *search path*, é a ausência real do ficheiro.
+
+**Correção certa**: não tentar fabricar um `libdl.so` falso (copiar a
+`libc` e mudar o nome não funciona — o `SONAME` embutido no ELF continua
+a ser `libc.so.6`, não engana ninguém). Em vez disso, interceptar a
+resolução via `NativeLibrary.SetDllImportResolver` e redirecionar
+pedidos por `"libdl"`/`"dl"` diretamente para `NativeLibrary.Load("libc.so.6")`:
+
+```csharp
+NativeLibrary.SetDllImportResolver(
+    typeof(Tesseract.TesseractEngine).Assembly,
+    (libraryName, assembly, searchPath) =>
+    {
+        if (libraryName.Equals("libdl", StringComparison.OrdinalIgnoreCase) ||
+            libraryName.Equals("dl", StringComparison.OrdinalIgnoreCase))
+        {
+            return NativeLibrary.Load("libc.so.6");
+        }
+        return IntPtr.Zero; // deixa cair para a resolução normal
+    });
+```
+
+**Nota lateral importante**: o `TargetInvocationException` genérico que
+o `HighCodeInvoker` do ODC devolve (via reflection) esconde a causa real
+por trás de `ex.Message` = "Exception has been thrown by the target of
+an invocation." — sem desembrulhar `ex.InnerException` até ao fundo,
+este erro é impossível de diagnosticar a partir do que chega ao
+utilizador final. Vale sempre a pena ter uma função `DescribeException`
+que percorre a cadeia de `InnerException` antes de devolver uma
+`ErrorMessage` ao chamador.
+
+### Como testar isto localmente A SÉRIO (não em Debian)
+
+O erro `libdl` **não se reproduz** no `mcr.microsoft.com/dotnet/runtime:8.0`
+(é Debian, que ainda tem o `libdl.so.2` de compatibilidade) — testar só
+aí dá uma falsa sensação de segurança. Para replicar fielmente o
+ambiente real do ODC, instalar o próprio .NET runtime dentro de um
+`amazonlinux:2023` genuíno:
+
+```bash
+docker run --rm --platform linux/amd64 amazonlinux:2023 sh -c "
+  dnf install -y dotnet-runtime-8.0
+  dotnet --list-runtimes
+"
+```
+
+Isto confirmou até a versão exata (.NET 8.0.28) reportada pelo
+`DiagnoseEnvironment` contra o ambiente real — a forma mais fiável de
+testar sem gastar mais um ciclo de upload/publish no ODC é publicar o
+projeto (`dotnet publish -r linux-x64`) e a app de teste para essa mesma
+RID, montar as duas pastas via `-v` num `docker run` com este mesmo
+contentor, e correr diretamente. Confirmado a funcionar de ponta a ponta
+(OCR real, texto extraído corretamente) antes mesmo de fazer novo upload
+para o ODC — poupa imenso tempo de round-trip.
