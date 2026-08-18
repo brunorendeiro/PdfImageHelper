@@ -207,24 +207,32 @@ a clean `ErrorMessage` instead of crashing until that step is done.
 ### Linux native libraries (Tesseract/Leptonica)
 
 The `Tesseract` NuGet package only bundles Windows binaries. Getting OCR
-working on ODC's Linux runtime required:
+working on ODC's real runtime required:
 
-1. Extracting real `libtesseract`/`liblept` `.so` files (and their full
-   transitive dependency closure — ~56 files: libjpeg, libpng, libtiff,
-   libcurl, libssl, libgomp, etc.) from a real Debian container, since
-   nothing on NuGet provides them.
-2. Discovering that `LD_LIBRARY_PATH` set from C# code has no effect —
+1. Confirming what that runtime actually *is* — ODC External Libraries
+   run as AWS Lambda functions on **Amazon Linux 2023**, not a generic
+   Linux/Debian image. Found via a small diagnostic action
+   (`DiagnoseEnvironment`) called directly against the live environment
+   rather than assumed. An earlier attempt built against a Debian
+   bookworm container, which looked identical locally but crashed in
+   production (native ABI mismatch) — see `docs/ODC-EXTERNAL-LIBRARY-NOTES.md`
+   for the full story.
+2. Compiling `libtesseract`/`liblept` `.so` (and their transitive
+   dependency closure — libjpeg, libpng, libtiff, giflib, libwebp,
+   openjpeg2) from source inside a real `amazonlinux:2023` container,
+   since neither NuGet nor that distro's package repos provide them.
+3. Discovering that `LD_LIBRARY_PATH` set from C# code has no effect —
    Linux's dynamic linker only reads it once, very early at process
    startup, before any of our code runs.
-3. Working around that by explicitly pre-loading every dependency `.so` by
+4. Working around that by explicitly pre-loading every dependency `.so` by
    absolute path via `NativeLibrary.Load()` in a fixed-point loop
    (`PdfImageHelper.EnsureLinuxNativeLibrariesLoaded`), so each library is
    already resident in the process by the time Tesseract's own loader
    tries to `dlopen` it.
 
-This is bundled in `src/PdfImageHelper/native/linux-x64/` (~68MB
-uncompressed, ~38MB inside the compressed upload zip — comfortably under
-ODC's per-upload limits).
+This is bundled in `src/PdfImageHelper/native/linux-x64/` (~15MB
+uncompressed after stripping debug symbols, ~21MB inside the full
+compressed upload zip — well under ODC Portal's 90MB upload limit).
 
 ## Known follow-ups
 

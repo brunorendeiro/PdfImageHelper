@@ -44,20 +44,18 @@ namespace PdfImageHelper
         public static string TesseractLanguages { get; set; } = "eng+por";
 
         /// <summary>
-        /// Kill switch for the OCR path. Defaults to <see langword="false"/>
-        /// (OFF) until native binary compatibility between the bundled
-        /// Tesseract/Leptonica Linux libraries (extracted from a Debian
-        /// bookworm container) and ODC's actual runtime container is
-        /// confirmed — repeated production crashes (~2s into processing,
-        /// uncatchable at the C# level) suggest a native ABI mismatch, not
-        /// a managed exception. While this is off, ReadTextFromPdf still
-        /// returns the native text layer where one exists; pages that would
-        /// need OCR come back with a placeholder note instead of running
-        /// Tesseract. ReadTextFromImage returns a clear ErrorMessage.
-        /// Image extraction (ExtractImagesFromPdf) never touches this code
-        /// path and is unaffected either way.
+        /// Kill switch for the OCR path. Re-enabled after diagnosing the
+        /// production crash: ODC External Libraries actually run on AWS
+        /// Lambda over Amazon Linux 2023 (confirmed via a diagnostic action
+        /// called directly against the live environment), not the Debian
+        /// container this was first tested against. The bundled
+        /// Tesseract/Leptonica native libraries are now compiled from
+        /// source inside a real amazonlinux:2023 container, matching the
+        /// actual runtime. Leave this settable (rather than a hardcoded
+        /// constant) so it can be switched off again quickly if needed
+        /// without a code change.
         /// </summary>
-        public static bool OcrEnabled { get; set; } = false;
+        public static bool OcrEnabled { get; set; } = true;
 
         /// <summary>
         /// Folder containing Tesseract/Leptonica's native Linux shared

@@ -35,10 +35,14 @@ por ler documentação.
 ## 2. Fazer upload via MCP `mcp__outsystems__extlib_upload`
 
 - O zip tem de ter o `.dll` + `.deps.json` **na raiz**, sem pasta aninhada.
-- Limite: **≤ 50 MB depois de decodificar o base64** — isto refere-se ao
-  **tamanho do próprio ficheiro .zip**, não ao conteúdo descomprimido lá
-  dentro. Um .zip de 38MB com ~92MB de conteúdo descomprimido cabe bem
-  dentro do limite, porque binários (.so/.dll) comprimem bem.
+- Limite da **ferramenta MCP** (`extlib_upload`): **≤ 50 MB depois de
+  decodificar o base64** — isto refere-se ao tamanho do próprio ficheiro
+  `.zip`, não ao conteúdo descomprimido lá dentro.
+- Limite real do **Portal ODC** (upload manual, usado na prática já que o
+  `zip_b64` da ferramenta MCP é inviável para payloads grandes — ver
+  secção "Erros e fixes" no histórico do projeto): **90 MB** — confirmado
+  diretamente na UI do Portal ("Supported file types are ZIP, up to
+  90 MB"). Isto dá bem mais margem do que os 50MB assumidos inicialmente.
 - `auto_publish=false` (default) deixa a operação pendente de revisão
   manual; `auto_publish=true` publica assim que a geração terminar com
   sucesso.
@@ -248,3 +252,36 @@ ODC**: construir uma ação de diagnóstico read-only pequena (como
 `exec_in_app` **antes** de investir tempo a replicar o ambiente
 localmente por adivinhação. Custa poucos minutos e elimina a incerteza
 por completo — é assim que esta descoberta foi feita.
+
+### Resultado real da recompilação (18 Ago 2026)
+
+Compilar Leptonica 1.82.0 + Tesseract 5.3.4 a partir do código-fonte
+dentro de `amazonlinux:2023` (dependências de imagem — libjpeg-turbo,
+libpng, libtiff, giflib, libwebp, openjpeg2 — instaladas via `dnf`,
+disponíveis nos repositórios base sem EPEL) produziu um `ldd` limpo, sem
+nenhum `=> not found`, ao contrário da tentativa anterior com binários
+Debian.
+
+Dois cuidados extra que fizeram diferença real no tamanho final:
+
+1. **`strip --strip-unneeded`** em todos os `.so` (dentro de um contentor
+   Linux — o `strip` do macOS não lê ELF) — reduziu `libtesseract.so` de
+   60.9MB para 3.4MB e `liblept.so` de 8.9MB para 2.7MB. Sem isto, o zip
+   final não caberia confortavelmente em lado nenhum.
+2. **Não bundlar `libc.so.6`/`libm.so.6`**: como o build corre dentro do
+   mesmo `amazonlinux:2023` que é o runtime real do ODC (confirmado pela
+   secção anterior), a glibc do próprio host já está lá — carregar uma
+   glibc própria dentro do processo de um Lambda .NET já em execução é
+   arriscado (o CLR já está ligado à glibc do sistema) e desnecessário.
+3. `cp -L` em ficheiros que são normalmente symlinks (ex:
+   `libtesseract.so` → `libtesseract.so.5` → `libtesseract.so.5.0.3`)
+   copia o conteúdo completo três vezes em vez de manter os symlinks —
+   reparar isto sozinho poupou ~120MB. Ao copiar de um `make install`
+   normal, confirmar sempre com `ls -la` se o que parece um ficheiro
+   pequeno não é na verdade três cópias do mesmo binário grande.
+
+Resultado final: **15MB descomprimido** (bibliotecas nativas) → zip
+completo da library (DLLs + nativos, sem `tessdata/`) em **21MB** — bem
+abaixo do limite real do Portal (90MB) e menor que a tentativa Debian
+anterior (68MB descomprimido / 45.3MB no zip), apesar de agora ser
+ABI-compatível com o ambiente real.
