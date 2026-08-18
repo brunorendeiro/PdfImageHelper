@@ -1,0 +1,15 @@
+# Real-world test documents — contain real personal data, never commit
+Files/
+
+# Build output
+bin/
+obj/
+dist/
+
+# Local-testing-only trained data and native binaries (large, regenerable —
+# see docs/ODC-EXTERNAL-LIBRARY-NOTES.md for how to rebuild them)
+src/PdfImageHelper/tessdata/
+src/PdfImageHelper/native/
+src/PdfImageHelper/x64/
+
+.DS_Store

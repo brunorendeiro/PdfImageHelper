@@ -1,0 +1,37 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PdfImageHelper\PdfImageHelper.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\src\PdfImageHelper\tessdata\**" LinkBase="tessdata" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <!--
+    LOCAL macOS TESTING ONLY. The Tesseract NuGet package only bundles
+    Windows native binaries; on macOS its loader looks for hardcoded,
+    version-pinned file names (libleptonica-1.82.0.dylib, libtesseract50.dylib)
+    that don't exist anywhere. This copies a real Homebrew-installed
+    Tesseract/Leptonica (brew install tesseract) under those exact names so
+    the harness can actually run OCR here. None of this is needed for the
+    real ODC deployment target (Linux) — TEXTractor's own docs confirm
+    Tesseract 5 runs fine there without any special native binary setup.
+  -->
+  <Target Name="StageMacOsTesseractNatives" AfterTargets="Build" Condition="'$([MSBuild]::IsOSPlatform(`OSX`))' == 'true'">
+    <ItemGroup>
+      <_TesseractNative Include="/opt/homebrew/lib/libleptonica.dylib" As="libleptonica-1.82.0.dylib" />
+      <_TesseractNative Include="/opt/homebrew/lib/libtesseract.dylib" As="libtesseract50.dylib" />
+    </ItemGroup>
+    <MakeDir Directories="$(OutDir)x64" Condition="!Exists('$(OutDir)x64')" />
+    <Copy SourceFiles="@(_TesseractNative)" DestinationFiles="$(OutDir)x64\%(_TesseractNative.As)" Condition="Exists('%(_TesseractNative.Identity)')" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

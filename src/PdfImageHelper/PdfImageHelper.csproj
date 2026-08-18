@@ -1,0 +1,39 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OutSystems.ExternalLibraries.SDK" Version="1.5.0" />
+    <PackageReference Include="PdfPig" Version="0.1.15" />
+    <PackageReference Include="PDFtoImage" Version="5.4.0" />
+    <PackageReference Include="Tesseract" Version="5.2.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Local testing only. For ODC deployment, these must instead be added
+         as ODC App resources (renamed with a .bin extension, "Deploy to
+         Target Directory"), same as TEXTractor documents — see README.md. -->
+    <None Include="tessdata\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Real Linux native binaries for Tesseract/Leptonica and their full
+         transitive dependency closure (libjpeg, libpng, libtiff, libcurl,
+         ...) — the Tesseract NuGet package only bundles Windows .dlls.
+         x64/libleptonica-1.82.0.so and x64/libtesseract50.so are the exact
+         names/location the Tesseract package's own native loader looks
+         for; native/linux-x64/** is pre-loaded explicitly by
+         PdfImageHelper.EnsureLinuxNativeLibrariesLoaded() to satisfy their
+         transitive dependencies, since LD_LIBRARY_PATH set from managed
+         code has no effect once the process has already started. See
+         docs/ODC-EXTERNAL-LIBRARY-NOTES.md for the full story. -->
+    <None Include="x64\libleptonica-1.82.0.so" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="x64\libtesseract50.so" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="native\linux-x64\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,250 @@
+# Regras aprendidas: construir External Libraries .NET para OutSystems ODC
+
+Notas técnicas genéricas, reutilizáveis para o próximo componente ODC —
+não específicas do PdfImageHelper. Descobertas na prática, a maior parte
+por tentativa e erro real contra um contentor Linux (via Docker), não só
+por ler documentação.
+
+## 1. Estrutura básica de uma External Library
+
+- `[OSInterface(Name = "...", Description = "...")]` na interface — o
+  `Name` é o identificador único da library no ODC (reusar o nome cria
+  uma nova revisão, não um asset novo).
+- `[OSAction(Description = "...", ReturnName = "...", ReturnType = ...)]`
+  em cada método exposto.
+- `[OSParameter(DataType = ..., Description = "...")]` em cada parâmetro
+  (incluindo `out`).
+- `[OSStructure(Description = "...")]` em structs de retorno customizados,
+  com `[OSStructureField(DataType = ..., Description = "...", IsMandatory = ...)]`
+  em cada campo.
+- Métodos podem devolver um valor diretamente (`Structures.Iban Parse(...)`)
+  **ou** usar `out` para múltiplos outputs (`bool TryParse(string value, out Structures.Iban? iban)`).
+  Não têm de ser sempre `void` + só `out` — o padrão real da OutSystems
+  (visto no template oficial) mistura os dois estilos livremente.
+- `.csproj`: `<TargetFrameworks>net8.0;net10.0</TargetFrameworks>` (o SDK
+  `OutSystems.ExternalLibraries.SDK` também suporta net6.0 e
+  .NETStandard2.0), referenciar `OutSystems.ExternalLibraries.SDK`
+  (última versão no momento: 1.5.0).
+- Fonte oficial confiável para confirmar a sintaxe exata: os templates
+  reais em
+  `github.com/OutSystems/OutSystems.ExternalLibraries.SDK-templates`
+  (pasta `templates/basic` e `templates/advanced`) — **não confiar cegamente
+  em páginas de documentação pública**, algumas não renderizam bem via
+  fetch automático; o código-fonte real é mais fiável.
+
+## 2. Fazer upload via MCP `mcp__outsystems__extlib_upload`
+
+- O zip tem de ter o `.dll` + `.deps.json` **na raiz**, sem pasta aninhada.
+- Limite: **≤ 50 MB depois de decodificar o base64** — isto refere-se ao
+  **tamanho do próprio ficheiro .zip**, não ao conteúdo descomprimido lá
+  dentro. Um .zip de 38MB com ~92MB de conteúdo descomprimido cabe bem
+  dentro do limite, porque binários (.so/.dll) comprimem bem.
+- `auto_publish=false` (default) deixa a operação pendente de revisão
+  manual; `auto_publish=true` publica assim que a geração terminar com
+  sucesso.
+- Fluxo: `extlib_upload` devolve uma `operation_key` imediatamente → fazer
+  poll com `extlib_status` até estado terminal → em caso de erro,
+  `extlib_logs` dá o detalhe.
+
+## 3. Compilar para o runtime real do ODC (Linux x64), não para o teu Mac
+
+```bash
+dotnet publish -c Release -r linux-x64 --self-contained false -o <pasta>
+```
+
+Isto copia automaticamente os assets nativos **RID-específicos** de
+pacotes NuGet bem-feitos (ex: SkiaSharp, PDFium via PDFtoImage trazem
+`libSkiaSharp.so`/`libpdfium.so` automaticamente) — mas só para pacotes
+que seguem a convenção NuGet `runtimes/{rid}/native/`. Nem todos seguem.
+
+## 4. Pacotes NuGet que NÃO trazem binários nativos Linux/macOS — validar sempre
+
+O pacote `Tesseract` (charlesw, wrapper C# para o motor Tesseract OCR) só
+traz `.dll` do **Windows**. Nada para Linux nem macOS. Isto só se descobre
+a olhar para dentro do `.nupkg` (`unzip -l pacote.nupkg | grep runtime`)
+— a página do NuGet e o README não avisam disto claramente.
+
+**Regra geral**: antes de assumir que um pacote funciona no ambiente do
+ODC (Linux), verificar sempre:
+```bash
+find ~/.nuget/packages/<pacote>/<versao> -iname "*.so" -o -iname "*.dylib"
+```
+Se não aparecer nada, o pacote não é verdadeiramente cross-platform.
+
+## 5. Como testar Linux a sério, sem depender do tenant ODC
+
+Docker resolve isto por completo — não é preciso adivinhar:
+
+```bash
+docker run --rm --platform linux/amd64 \
+  -v <pasta-publish>:/app -w /app \
+  mcr.microsoft.com/dotnet/runtime:8.0 \
+  dotnet <nome>.dll
+```
+
+`--platform linux/amd64` é importante em Macs Apple Silicon (garante x64
+real via emulação, que é o que o ODC realmente usa).
+
+Para obter bibliotecas nativas Linux genuínas de um pacote apt (quando o
+NuGet não as traz), instalar num contentor Debian limpo e copiar de lá:
+
+```bash
+docker run --rm -v <pasta-saida>:/out debian:bookworm-slim sh -c "
+  apt-get update -qq && apt-get install -y -qq <pacote>
+  dpkg -L <pacote> | grep '\.so' | xargs -I{} cp -L {} /out/
+"
+```
+
+## 6. Bibliotecas nativas com dependências transitivas — o problema real
+
+Uma biblioteca nativa (ex: `libleptonica.so`) pode depender de dezenas de
+outras (`libjpeg`, `libpng`, `libtiff`, `libcurl`, `libssl`, etc.) que
+**não** vêm listadas em lado nenhum do NuGet — só aparecem via `ldd
+<ficheiro>.so` dentro de um Linux real.
+
+```bash
+ldd caminho/para/biblioteca.so
+```//
+Qualquer dependência que apareça como `=> not found` tem de ser resolvida
+— ou está já instalada no ambiente de destino, ou tem de ser incluída.
+
+Para apanhar a árvore transitiva completa (não só o primeiro nível):
+
+```bash
+for lib in lib1.so lib2.so; do ldd "$lib" | awk '{print $3}' | grep '^/'; done | sort -u
+```
+
+## 7. `LD_LIBRARY_PATH` definido a partir de C# NÃO funciona
+
+`Environment.SetEnvironmentVariable("LD_LIBRARY_PATH", ...)` chamado
+**depois** do processo já ter arrancado **não tem efeito** na resolução
+de bibliotecas nativas subsequentes. O dynamic linker do Linux (`ld.so`)
+lê `LD_LIBRARY_PATH` muito cedo no arranque do processo, antes do
+`main()`/`Main()` correr — mudar a variável de ambiente depois, mesmo que
+`getenv()` reflita o novo valor, não reabre a lista de caminhos de
+pesquisa já cacheada internamente pelo loader.
+
+**Confirmado experimentalmente**: passar `-e LD_LIBRARY_PATH=...` ao
+`docker run` (definido antes do arranque do processo) funciona; definir a
+mesma variável dentro do C# no início do `Main` não funciona — dá
+exatamente o mesmo erro que sem a variável nenhuma.
+
+## 8. A solução robusta: pré-carregar cada `.so` explicitamente por caminho absoluto
+
+Em vez de confiar em `LD_LIBRARY_PATH` ou na ordem de pesquisa do
+sistema, carregar cada dependência nativa manualmente, por caminho
+absoluto, com `System.Runtime.InteropServices.NativeLibrary.Load(caminho)`,
+**antes** de qualquer chamada à biblioteca que precisa delas. Uma vez que
+uma biblioteca com um dado nome (SONAME) está carregada em memória, uma
+chamada posterior a `dlopen` por outra biblioteca que dependa dela
+encontra-a já residente e não volta a procurar em disco.
+
+Como a ordem de dependências entre dezenas de ficheiros é chata de
+calcular à mão, usar um **loop de ponto fixo**: tentar carregar tudo o
+que falta, repetir só com o que falhou, parar quando uma passagem inteira
+não desbloqueia nada de novo.
+
+```csharp
+var files = Directory.GetFiles(nativeDir, "*.so*").ToList();
+bool progress = true;
+while (progress && files.Count > 0)
+{
+    progress = false;
+    var stillFailing = new List<string>();
+    foreach (var f in files)
+    {
+        try { NativeLibrary.Load(f); progress = true; }
+        catch { stillFailing.Add(f); }
+    }
+    files = stillFailing;
+}
+```
+
+Isto funciona **independentemente** do que já estiver instalado no
+contentor de destino — é autossuficiente, não depende de nenhuma
+suposição sobre o ambiente do ODC.
+
+## 9. Resumo do checklist para o próximo componente com dependências nativas
+
+1. `dotnet publish -r linux-x64 --self-contained false` e verificar o que
+   aparece automaticamente (bom sinal se `.so` aparecerem sozinhos).
+2. Para qualquer pacote sem `.so`/`.dylib` automáticos: instalar num
+   contentor **`amazonlinux:2023`** (ver secção 10 — NÃO Debian), copiar
+   os ficheiros reais.
+3. `ldd` em cada `.so` copiado, recursivamente, até não sobrar nenhum
+   `=> not found`.
+4. Testar tudo dentro de `docker run --platform linux/amd64
+   amazonlinux:2023` com o .NET runtime instalado — nunca assumir que
+   "deve funcionar" sem testar, e nunca testar num Debian a pensar que é
+   equivalente (ver secção 10).
+5. Se houver falhas de carregamento de bibliotecas nativas, implementar o
+   pré-carregamento por ponto fixo (secção 8) em vez de mexer em
+   variáveis de ambiente.
+6. Verificar o tamanho do `.zip` final (comprimido) fica ≤ 50MB antes do
+   upload — binários comprimem bem, não entrar em pânico com o tamanho
+   descomprimido.
+7. Antes de gastar tempo a compilar/embalar binários nativos, confirmar o
+   SO real com a técnica da secção 10 (ação de diagnóstico) — é rápido e
+   evita todo o trabalho de secções 2-6 assente numa suposição errada.
+
+## 10. CRÍTICO: o runtime real do ODC é AWS Lambda + Amazon Linux 2023, não Debian
+
+**Descoberta confirmada em produção (18 Ago 2026)**, via uma ação de
+diagnóstico dedicada (`DiagnoseEnvironment`, só chama
+`RuntimeInformation.OSDescription` etc. e lê `/etc/os-release`), chamada
+diretamente via `test_setup_start` + `exec_in_app` (sem depender do
+browser do utilizador):
+
+```
+OSDescription: Amazon Linux 2023.12.20260727
+BaseDirectory: /var/task/          ← path clássico do AWS Lambda
+FrameworkDescription: .NET 8.0.28
+IsLinux: True
+```
+
+`/var/task/` é a pasta onde o AWS Lambda extrai o código de uma função —
+isto confirma que **cada External Library ODC corre como uma função AWS
+Lambda**, sobre **Amazon Linux 2023** (uma distro baseada em RPM/Fedora),
+não sobre uma imagem Debian/Ubuntu genérica.
+
+**Porque é que isto importa tanto**: todo o trabalho de bibliotecas
+nativas Linux feito antes desta descoberta (para o PdfImageHelper, OCR
+via Tesseract) assumiu `mcr.microsoft.com/dotnet/runtime:8.0` +
+`debian:bookworm-slim` como proxy do ambiente real do ODC. Isso pareceu
+razoável (o `dotnet/runtime` image É Debian-based) e todo o teste local em
+Docker passou — mas o runtime real é **Amazon Linux 2023**, uma distro
+completamente diferente (glibc, versões de bibliotecas, e o próprio
+gestor de pacotes — `dnf`/RPM em vez de `apt`/`.deb`). Binários `.so`
+extraídos de um Debian não têm garantia nenhuma de serem ABI-compatíveis
+com Amazon Linux 2023. Isto é a explicação mais provável para os crashes
+de produção não-apanháveis (`AccessViolationException`-like, ~2s dentro
+da execução de OCR) apesar de todos os testes locais em Docker Debian
+terem passado sem problema nenhum.
+
+**Regra para o próximo componente com dependências nativas**: nunca
+assumir Debian como proxy do runtime ODC. Extrair sempre os `.so` de um
+contentor `amazonlinux:2023`:
+
+```bash
+docker run --rm --platform linux/amd64 -v <pasta-saida>:/out amazonlinux:2023 sh -c "
+  dnf install -y <pacote>
+  rpm -ql <pacote> | grep '\.so' | xargs -I{} cp -L {} /out/
+"
+```
+
+Nota: o Amazon Linux 2023 não tem os repositórios EPEL ativados por
+omissão e o seu conjunto de pacotes é muito mais pequeno que o do Debian
+— pacotes como `tesseract`/`leptonica` podem não estar disponíveis via
+`dnf` diretamente, ao contrário do `apt-get install` no Debian. Nesse
+caso, compilar a partir do código-fonte dentro do próprio contentor
+`amazonlinux:2023` (usando o `gcc`/`glibc` nativos dessa imagem) é a
+forma mais garantida de produzir binários ABI-compatíveis com o runtime
+real do ODC — mais lento, mas sem a incerteza de misturar RPMs de outra
+distro.
+
+**Regra geral, para qualquer dúvida futura sobre o ambiente real do
+ODC**: construir uma ação de diagnóstico read-only pequena (como
+`DiagnoseEnvironment` acima) e chamá-la via `test_setup_start` +
+`exec_in_app` **antes** de investir tempo a replicar o ambiente
+localmente por adivinhação. Custa poucos minutos e elimina a incerteza
+por completo — é assim que esta descoberta foi feita.
