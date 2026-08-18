@@ -73,6 +73,22 @@ namespace PdfImageHelper
         private static bool nativePreloadDone;
 
         /// <summary>
+        /// Reflection-based invocations (e.g. inside Tesseract's own native
+        /// loader) wrap the real failure in a TargetInvocationException,
+        /// whose own Message is a useless generic string. Walk down to the
+        /// innermost exception so error messages are actually diagnosable.
+        /// </summary>
+        private static string DescribeException(Exception ex)
+        {
+            var inner = ex;
+            while (inner.InnerException is not null)
+            {
+                inner = inner.InnerException;
+            }
+            return inner == ex ? ex.Message : $"{ex.Message} -> {inner.GetType().Name}: {inner.Message}";
+        }
+
+        /// <summary>
         /// The Tesseract package's own native library loader (InteropDotNet)
         /// dlopen()s leptonica/tesseract by exact file name, whose own
         /// transitive dependencies (libjpeg, libpng, libcurl, ...) the OS
@@ -172,7 +188,7 @@ namespace PdfImageHelper
             }
             catch (Exception ex)
             {
-                errorMessage = $"Failed to run OCR on {label}: {ex.Message}";
+                errorMessage = $"Failed to run OCR on {label}: {DescribeException(ex)}";
                 return false;
             }
         }
@@ -348,7 +364,7 @@ namespace PdfImageHelper
             }
             catch (Exception ex)
             {
-                errorMessage = $"Failed to read text from {label}: {ex.Message}";
+                errorMessage = $"Failed to read text from {label}: {DescribeException(ex)}";
                 return false;
             }
         }
