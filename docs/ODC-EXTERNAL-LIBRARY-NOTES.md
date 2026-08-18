@@ -396,3 +396,72 @@ RID, montar as duas pastas via `-v` num `docker run` com este mesmo
 contentor, e correr diretamente. Confirmado a funcionar de ponta a ponta
 (OCR real, texto extraído corretamente) antes mesmo de fazer novo upload
 para o ODC — poupa imenso tempo de round-trip.
+
+## 13. Ficheiros grandes via URL: `NewRequest` guarda bem, mas "ecrã" não é
+endpoint — precisa de uma REST API a sério
+
+Para suportar ficheiros acima do limite de payload inline (5.5MB) das
+External Libraries, o padrão é: guardar o ficheiro algures, obter um URL,
+chamar a variante `*FromUrl` da action. Duas armadilhas reais encontradas
+a montar isto:
+
+**Armadilha 1 — o mecanismo do TEXTractor (`NewRequest`) não serve para
+nós.** `NewRequest` guarda bem os bytes numa Entity local (isso funciona,
+é só ODC nativo) mas constrói URLs que apontam para um serviço externo do
+próprio TEXTractor (`/TEXTractorDemo/rest/APIs/GetFile`) que não existe
+no nosso tenant — dá sempre 404. **Reutilizar a parte de armazenamento
+(`NewRequest`/`RequestFileContent`) é seguro; confiar no URL que ele
+devolve não é.**
+
+**Armadilha 2 — um "ecrã" com um nó de Download não é um endpoint HTTP
+normal.** Em apps Reactive (SPA), um ecrã é uma rota do lado do
+**cliente** — só funciona dentro de um browser a correr o JavaScript da
+app. Um pedido HTTP direto ao mesmo URL (feito por outro processo do
+servidor, como uma chamada `HttpClient.GetByteArrayAsync` dentro da nossa
+própria library) recebe sempre a casca HTML da SPA (`Content-Type:
+text/html`, o `index.html` gerado), nunca os bytes reais — não interessa
+o que o ecrã faz internamente nem que autenticação anónima esteja
+ativada. **Confirmado só depois de testar com `curl -D -` diretamente
+contra o URL** — a afirmação inicial de que "isto já funciona como
+endpoint" (minha e do Mentor) estava errada; só a verificação direta
+(inspecionar `Content-Type` e os bytes reais da resposta) revelou isto.
+
+**A solução real**: expor uma **REST API** (Integrations → REST no
+OutSystems, não um ecrã) com um método GET que devolve o binário
+diretamente no corpo da resposta HTTP (`Content-Type:
+application/octet-stream`), sem wrapping em JSON. Confirmado a funcionar
+via `curl` (cabeçalho e bytes corretos, incluindo o `%PDF-...` no início)
+antes de o ligar à library.
+
+**Lição geral**: nunca confiar que um URL "deve funcionar" para um
+consumidor server-to-server sem o testar diretamente (`curl -D -
+-o ficheiro <url>` e inspecionar cabeçalhos + primeiros bytes) — nem
+quando a descrição do mecanismo (nossa ou do Mentor) parece plausível.
+
+## 14. OCR síncrono pode ultrapassar o limite de 10s do OutSystems para
+imagens complexas — não é um bug, é uma característica
+
+Confirmado com dados reais: um PDF de texto puro de 10MB processa em
+menos de 1 segundo (sem OCR, só extração de texto real). Uma imagem
+pequena (434×468px) mas com conteúdo denso (captura de ecrã com muito
+texto pequeno e ícones) fez o Tesseract demorar mais que os 10 segundos
+que o OutSystems permite para uma chamada síncrona de ecrã — confirmado
+pelos `app_logs` (`ActionReadTextFromImage2` cancelado por
+`CancellationToken`, não um erro de routing nem de mecanismo).
+
+O tempo de OCR depende da **complexidade do conteúdo** (quantidade de
+texto, contraste, ruído), não só do tamanho em pixels ou em bytes do
+ficheiro — uma imagem pequena mas densa pode ser mais lenta que uma
+imagem grande mas simples. O pré-processamento de upscale (que melhora a
+qualidade do OCR, ver README) agrava isto para imagens pequenas com muito
+detalhe, já que aumenta bastante a área que o Tesseract tem de varrer.
+
+**Não há correção rápida para isto dentro do modelo síncrono atual** — é
+uma limitação arquitetural do OutSystems (chamadas de ecrã síncronas têm
+um teto de tempo fixo), não do nosso código. A solução própria seria
+processamento assíncrono: dispar o OCR como processo em background
+(Timer, ou uma fila), devolver logo um identificador ao ecrã, e o ecrã
+fazer polling até o resultado estar pronto — o mesmo padrão que o
+`NewRequest`/`RequestId` já usa para outra coisa, aplicado aqui à duração
+do processamento em vez de ao tamanho do payload. Fica como trabalho
+futuro, não resolvido nesta sessão.
