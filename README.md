@@ -158,20 +158,23 @@ extraction, including every file that used to crash TEXTractor:
 2. **Package as a ZIP** per the [ODC External Libraries SDK](https://success.outsystems.com/documentation/outsystems_developer_cloud/building_apps/extend_your_apps_with_custom_code/)
    convention (the built DLL + its dependencies).
 
-3. **Trained data for OCR** — this is the one piece that doesn't carry over
-   automatically from local testing. ODC External Libraries can't ship
-   arbitrary content files the way a local build can. Instead, follow the
-   same pattern TEXTractor documents for its own OCR trained data:
-   - Add `eng.traineddata` and `por.traineddata` (from
-     [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)) as
-     ODC App resources.
-   - Set their **Deploy Action** to "Deploy to Target Directory".
-   - Rename them with a `.bin` extension appended (e.g.
-     `eng.traineddata.bin`) — this bypasses ODC's restriction on
-     non-whitelisted file extensions.
-   - Update `PdfImageHelper.TessDataPath` to point at wherever those
-     resources land at runtime (or download them to a local temp path on
-     first use and cache it — same idea, just at a different layer).
+3. **Trained data for OCR** — `eng.traineddata`/`por.traineddata` (from
+   [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast), ~6MB
+   combined) are bundled directly inside the library's own zip under
+   `tessdata/`, the same way the native `.so` files are — `dotnet publish`
+   copies them there automatically (see the `.csproj`), and
+   `TessDataPath` already defaults to `AppContext.BaseDirectory/tessdata`,
+   which resolves correctly since External Libraries run as their own
+   isolated Lambda function with their own bundled files.
+
+   An earlier version of this doc suggested adding them as ODC App
+   Resources instead (mirroring how TEXTractor's own docs describe it).
+   That was never actually verified to work for an External Library
+   specifically — App Resources are a mechanism for the *app*, and
+   whether they're filesystem-visible to a separately-deployed External
+   Library Lambda is unconfirmed. Bundling inside the library's own zip
+   is simpler and uses the exact same proven mechanism as the native
+   libraries, so that's the approach actually used here.
 
 4. **Upload and publish** the external library via the ODC Portal
    (*Integrate → External Logic → Create library*), or via the
@@ -197,12 +200,9 @@ managed code after process start. See
 `docs/ODC-EXTERNAL-LIBRARY-NOTES.md` for the full story, reusable for the
 next ODC component with native dependencies.
 
-The published package intentionally excludes `tessdata/` (see step 3 of
-"Deploying to ODC" above) — until those `.traineddata` resources are added
-to the consuming app, `ExtractImagesFromPdf` and the native-text-layer path
-of `ReadTextFromPdf` work fully; OCR (`ReadTextFromImage`, and
-`ReadTextFromPdf`/`ReadTextFromPdfFromUrl` on image-only pages) will report
-a clean `ErrorMessage` instead of crashing until that step is done.
+The published package includes `tessdata/` (see step 3 of "Deploying to
+ODC" above) so OCR works out of the box — no separate app-level resource
+setup required.
 
 ### Linux native libraries (Tesseract/Leptonica)
 

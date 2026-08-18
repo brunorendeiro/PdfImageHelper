@@ -285,3 +285,40 @@ completo da library (DLLs + nativos, sem `tessdata/`) em **21MB** — bem
 abaixo do limite real do Portal (90MB) e menor que a tentativa Debian
 anterior (68MB descomprimido / 45.3MB no zip), apesar de agora ser
 ABI-compatível com o ambiente real.
+
+## 11. Ficheiros de conteúdo (ex: dados de treino de OCR): meter dentro do
+próprio zip da library, não depender de "ODC App Resources"
+
+Documentei inicialmente (copiando o que a documentação do TEXTractor
+sugere para si próprio) que ficheiros de conteúdo como o `tessdata` do
+Tesseract deviam ser adicionados como **ODC App Resources** na app
+consumidora, com "Deploy Action: Deploy to Target Directory" e renomeados
+com `.bin` para passar a whitelist de extensões. **Nunca cheguei a
+confirmar se isso funciona mesmo para uma External Library** — App
+Resources são um mecanismo da *app*, e uma External Library corre como
+uma função Lambda própria e isolada (confirmado pela secção 10), pelo que
+não é óbvio que os ficheiros da app fiquem visíveis no sistema de
+ficheiros da library.
+
+Isto ficou por testar durante semanas — só descobri o problema real (OCR
+a falhar silenciosamente com "Exception has been thrown by the target of
+an invocation", sintoma de `tessdata` em falta) já depois de resolver o
+crash dos binários nativos, e só então percebi que nunca tinha
+completado este passo.
+
+**Lição**: para qualquer ficheiro de conteúdo que a library precise em
+runtime (dados de treino, certificados, templates, etc.), a forma
+simples e já comprovada é meter o ficheiro dentro da própria pasta de
+publish da library (via `<None Include="..." CopyToOutputDirectory=... />`
+no `.csproj`, tal como os `.so` nativos) e apontar o código para
+`AppContext.BaseDirectory/<pasta>` — o mesmo mecanismo que já sabemos que
+funciona, em vez de introduzir uma dependência não verificada num
+mecanismo pensado para a app, não para a library. Só vale a pena
+investigar App Resources se o ficheiro for grande demais para caber no
+zip da library dentro do limite do Portal (90MB).
+
+**Regra geral**: nunca copiar uma instrução de deployment de outro
+componente (mesmo que documentada oficialmente, como no caso do
+TEXTractor) sem a testar contra o cenário real — "funciona para X" não
+implica "funciona para Y", especialmente quando X e Y correm em unidades
+de deployment diferentes.
