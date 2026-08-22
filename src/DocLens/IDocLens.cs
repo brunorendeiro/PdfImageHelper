@@ -20,7 +20,8 @@ namespace DocLens
     /// </summary>
     [OSInterface(
         Name = "DocLens",
-        Description = "Reliable text and image extraction from PDF files, including scanned/image-only PDFs (via OCR) and password-protected PDFs.")]
+        Description = "Reliable text and image extraction from PDF files, including scanned/image-only PDFs (via OCR) and password-protected PDFs.",
+        IconResourceName = "DocLens.doclens-icon.png")]
     public interface IDocLens
     {
         /// <summary>

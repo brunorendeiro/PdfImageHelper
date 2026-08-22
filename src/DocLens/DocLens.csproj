@@ -14,6 +14,16 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Icon shown for the DocLens External Library in the ODC Portal and,
+         eventually, its Forge listing. Referenced by IDocLens.cs via
+         [OSInterface(IconResourceName = "DocLens.doclens-icon.png")] — the
+         default embedded-resource name is "<RootNamespace>.<file name>"
+         since the file sits at the project root and RootNamespace isn't
+         overridden above (it defaults to the project name, "DocLens"). -->
+    <EmbeddedResource Include="doclens-icon.png" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Local testing only. For ODC deployment, these must instead be added
          as ODC App resources (renamed with a .bin extension, "Deploy to
          Target Directory"), same as TEXTractor documents — see README.md. -->
