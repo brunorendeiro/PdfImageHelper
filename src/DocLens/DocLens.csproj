@@ -62,4 +62,27 @@
     <None Include="native\linux-x64\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- RapidOcrNet's own build/RapidOcrNet.targets unconditionally copies its
+       whole bundled PP-OCRv5 set (det + rec + dict + cls, ~13MB) to
+       models/v5/ via a "Models" item populated from its own package
+       folder. RapidOcrEngine only uses the classifier from that set
+       (PP-OCRv6 reuses it; see RapidOcrEngine.cs) — the v5 det/rec/dict
+       (~12MB) are dead weight that eats into the ODC external-library
+       upload budget (50MB hard cap via the MCP upload tool, ~90MB via the
+       Portal's manual upload — see docs/ODC-EXTERNAL-LIBRARY-NOTES.md
+       sections 2 and 16) for no benefit.
+
+       Filtering "Models" down to just the classifier BEFORE the copy runs
+       (rather than deleting the unwanted files after) is deliberate: an
+       AfterTargets="Publish" hook was tried first and never fired — same
+       symptom as section 11's ProjectReference content-flow gap, just on
+       the target-ordering side instead — while BeforeTargets on the
+       copy's own target name is unambiguous and confirmed to work for
+       both Build and Publish. -->
+  <Target Name="TrimUnusedRapidOcrV5Models" BeforeTargets="CopyModelsBuild;CopyModelsPublish">
+    <ItemGroup>
+      <Models Remove="@(Models)" Condition="'%(Filename)' != 'ch_PP-LCNet_x0_25_textline_ori_cls_mobile'" />
+    </ItemGroup>
+  </Target>
+
 </Project>

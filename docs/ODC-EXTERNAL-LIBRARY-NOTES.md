@@ -531,10 +531,61 @@ final combinado contra o limite real do Portal *antes* de investir tempo a
 integrar a versão "melhor" — o preset mais pesado pode simplesmente não
 ser deployável.
 
-**Por testar ainda**: esta integração está confirmada a funcionar
-localmente (macOS, `net10.0`, teste real contra o documento manuscrito),
-mas **nunca foi testada contra o runtime real AL2023 Lambda do ODC**. Dado
-o histórico da secção 10 (diferenças reais entre Debian local e AL2023 em
-produção), isto deve ser verificado antes de confiar na integração em
-produção — mesmo sendo `Microsoft.ML.OnnxRuntime` um pacote muito mais
-mainstream e testado em Linux do que uma compilação Tesseract feita à mão.
+**Atualização — testado contra Linux real via Docker (secção 5), não só
+macOS**: correu-se o `publish -r linux-x64` real e executou-se dentro de
+`mcr.microsoft.com/dotnet/runtime:10.0` (`--platform linux/amd64`, emulado
+via QEMU num Mac Apple Silicon). Resultado:
+
+- `libonnxruntime.so`, `libSkiaSharp.so` e o `RapidOcrNet` carregam e
+  correm corretamente em Linux real — zero problemas de biblioteca nativa,
+  ao contrário da saga completa do Tesseract nas secções 6-12. A extração
+  de texto do documento manuscrito deu exatamente a mesma qualidade que no
+  Mac.
+- **Armadilha apanhada nesta verificação**: um projeto de teste
+  descartável (`ProjectReference` para `DocLens.csproj`) não recebeu o
+  classificador `models/v5/*.onnx` automaticamente — o mesmo problema de
+  "conteúdo não flui através de `ProjectReference`" da secção 11, mas do
+  lado do pacote NuGet em vez de um `<None>` local. **Isto só afeta
+  projetos de teste que consomem o DocLens via `ProjectReference`** — o
+  `dotnet publish` direto do próprio `DocLens.csproj` (o artefacto real
+  que se zipa para o ODC) já inclui o ficheiro certo, confirmado a olhar
+  diretamente para a pasta de publish.
+- **Preocupação séria, ainda por resolver**: uma chamada de OCR ao
+  documento manuscrito demorou **112 segundos** dentro do container QEMU
+  emulado. É expectável que isto esteja fortemente inflacionado — a
+  emulação de instruções vetoriais/SIMD (o que o ONNX Runtime usa
+  intensamente) é uma fraqueza conhecida e desproporcional do QEMU em modo
+  utilizador, ao contrário de código genérico — mas **não há forma de
+  confirmar o tempo real em hardware x64 nativo sem testar num tenant ODC
+  real**. Dado que a secção 14 já documenta que OCR síncrono pode
+  ultrapassar o limite de 10s do OutSystems mesmo só com Tesseract, isto
+  **tem de ser medido no ambiente real antes de expor esta OCR a uma
+  chamada de ecrã síncrona** — se for lento também lá, a mitigação já
+  documentada (processamento assíncrono via `NewRequest`/polling, secção
+  14) aplica-se igualmente aqui.
+- **Dois crashes na mesma verificação, não relacionados com OCR**: um
+  `NullReferenceException` a ler um PDF de texto simples, e um
+  segmentation fault (`qemu: uncaught target signal 11`) a ler um PDF
+  encriptado — ambos em código puro do `PdfPig`, nada a ver com
+  `RapidOcrEngine`. O segfault aconteceu exatamente no mesmo ficheiro
+  (`payslips_encrypted.pdf`) já investigado e confirmado como falso
+  positivo específico do QEMU na secção 15. Pela mesma lição dessa secção,
+  **não alterar código de produção com base nestes dois crashes** — mas
+  também não os apagar da memória: se aparecerem outra vez num teste
+  contra o tenant real, deixam de ser "só QEMU".
+
+**Resumo do estado real (não otimista)**: a integração funciona e lê
+manuscrito corretamente em Linux genuíno, não só no Mac. O que falta
+antes de confiar nisto em produção é exclusivamente testar no tenant ODC
+real: (1) confirmar que a latência não estoura o limite síncrono do
+OutSystems, e (2) confirmar que os dois crashes de PdfPig não reproduzem
+fora do QEMU (historicamente não reproduziram).
+
+**Tamanho final do zip de deployment, medido a sério** (publish real +
+zip, não estimativa): **58MB** — depois de também remover ~12MB de DLLs
+Windows do pacote `Tesseract` (`x86/`, e os `.dll` dentro de `x64/`) que
+nunca são usados no runtime Linux e vinham sendo incluídos sem necessidade
+mesmo antes desta integração. Cabe confortavelmente no limite real do
+Portal (90MB), mas **excede o cap rígido de 50MB da ferramenta MCP
+`extlib_upload`** — o upload desta versão da library tem de ser feito
+manualmente pelo Portal ODC, não pela ferramenta MCP.

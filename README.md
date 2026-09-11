@@ -240,16 +240,31 @@ the next ODC component with native dependencies.
 
 ## Known follow-ups
 
-- **RapidOcrNet on the real ODC/Lambda runtime is untested.** It's proven
-  locally on macOS/net10.0 against a real handwritten document (see
-  `docs/superpowers/plans/2026-09-11-rapidocr-handwriting.md`), but not yet
-  against the actual Amazon Linux 2023 Lambda environment. Given the
-  history with Tesseract/Leptonica on this exact runtime (see "Linux
-  native libraries" above), verify end-to-end on a real ODC tenant before
-  relying on it — `Microsoft.ML.OnnxRuntime`'s official `linux-x64`
-  binaries are far more mainstream than a from-source Tesseract build, so
-  this is expected to be low-risk, but "expected" isn't "confirmed" until
-  it's actually run there.
+- **RapidOcrNet works on real Linux x64 (verified via Docker), but two
+  things still need checking on the real ODC tenant.** A real
+  `publish -r linux-x64` was run inside `mcr.microsoft.com/dotnet/runtime:10.0`
+  (QEMU-emulated on Apple Silicon) and correctly extracted the handwritten
+  sample — no native library issues at all, unlike the Tesseract saga (see
+  "Linux native libraries" above). Two open items from that same test run,
+  detailed in `docs/ODC-EXTERNAL-LIBRARY-NOTES.md` section 16:
+  1. **Latency**: one OCR call took 112s under QEMU emulation. Very likely
+     inflated by QEMU's known weakness emulating the SIMD instructions
+     ONNX Runtime relies on, but this can't be confirmed without testing
+     on real Lambda hardware — and section 14 already documents that OCR
+     can exceed OutSystems' ~10s synchronous action limit even with
+     Tesseract alone, so this needs measuring for real before use in a
+     synchronous screen call.
+  2. Two crashes unrelated to OCR (`NullReferenceException` and a
+     segfault) surfaced in pure PdfPig code during the same test — one of
+     them on the exact file section 15 already diagnosed as a QEMU-only
+     false positive. Per that section's own lesson, not acted on here, but
+     worth re-checking if they ever show up outside QEMU.
+  - **Deployment size, measured for real**: the built zip is **58MB**
+    (after trimming ~12MB of unused Windows Tesseract DLLs that were being
+    bundled unnecessarily even before this change) — comfortably under the
+    Portal's 90MB manual-upload limit, but **over the MCP `extlib_upload`
+    tool's 50MB hard cap**. Upload this version via the ODC Portal
+    directly, not the MCP tool.
 - **.NET runtime version**: ODC flagged that .NET 8 will be discontinued
   Nov 10, 2026 (expected — that's .NET 8's normal LTS end-of-support date)
   and recommends `net10.0`. The project already targets
