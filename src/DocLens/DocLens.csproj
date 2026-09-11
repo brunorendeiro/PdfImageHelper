@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
@@ -11,6 +11,7 @@
     <PackageReference Include="PdfPig" Version="0.1.15" />
     <PackageReference Include="PDFtoImage" Version="5.4.0" />
     <PackageReference Include="Tesseract" Version="5.2.0" />
+    <PackageReference Include="RapidOcrNet" Version="4.2.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -24,10 +25,25 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Local testing only. For ODC deployment, these must instead be added
-         as ODC App resources (renamed with a .bin extension, "Deploy to
-         Target Directory"), same as TEXTractor documents — see README.md. -->
+    <!-- Bundled straight into the publish output (also how this ships to
+         ODC — see docs/ODC-EXTERNAL-LIBRARY-NOTES.md section 11 for why
+         the TEXTractor-style "ODC App resources" approach was ruled out:
+         it's an app-side mechanism never confirmed to work for an
+         External Library, which runs as its own isolated Lambda
+         function). See README.md. -->
     <None Include="tessdata\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- PP-OCRv6 "small" ONNX models (detection, recognition, dictionary)
+         used by RapidOcrEngine — ~31MB combined, comfortably inside the ODC
+         Portal's 90MB library upload limit (the "medium" preset is ~138MB
+         and does NOT fit). Bundled straight into the publish output here,
+         same proven approach as tessdata below — see
+         docs/ODC-EXTERNAL-LIBRARY-NOTES.md section 11 for why ODC App
+         Resources (the alternative TEXTractor-style mechanism) was ruled
+         out instead. -->
+    <None Include="rapidocr-models\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

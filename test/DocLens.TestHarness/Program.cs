@@ -102,6 +102,31 @@ if (File.Exists(imageSourcePath))
     Console.WriteLine();
 }
 
+// --- Handwritten + printed mixed-content image ---
+var handwrittenSamplePath = Path.Combine(filesDir, "handwritten-sample.png");
+if (File.Exists(handwrittenSamplePath))
+{
+    Console.WriteLine("=== ReadTextFromImage (handwritten + printed form) ===");
+    var handwrittenBytes = File.ReadAllBytes(handwrittenSamplePath);
+    bool handwrittenOk = helper.ReadTextFromImage(handwrittenBytes, "handwritten-sample.png", string.Empty, out var handwrittenText, out var handwrittenErr);
+    if (handwrittenOk)
+    {
+        Console.WriteLine($"  [HANDWRITTEN OK] {handwrittenText.Length} chars");
+        Console.WriteLine("  --- extracted text ---");
+        foreach (var line in handwrittenText.Split('\n'))
+        {
+            Console.WriteLine($"  {line}");
+        }
+        Console.WriteLine("  ----------------------");
+    }
+    else
+    {
+        Console.WriteLine($"  [HANDWRITTEN FAIL] {handwrittenErr}");
+    }
+    if (!handwrittenOk) failCount++;
+    Console.WriteLine();
+}
+
 Console.WriteLine($"===== SUMMARY: {passCount} passed, {failCount} failed (out of {pdfFiles.Length}) =====");
 
 return failCount == 0 ? 0 : 1;

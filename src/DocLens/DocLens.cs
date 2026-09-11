@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using PdfPig = UglyToad.PdfPig;
 using PdfPigContent = UglyToad.PdfPig.Content;
@@ -68,7 +70,85 @@ namespace DocLens
         public static string LinuxNativeLibraryPath { get; set; } =
             Path.Combine(AppContext.BaseDirectory, "native", "linux-x64");
 
-        private static readonly System.Net.Http.HttpClient HttpClient = new();
+        // A caller-supplied URL (ReadTextFromPdfFromUrl / ReadTextFromImageFromUrl)
+        // must never be used to reach internal/cloud-metadata network resources
+        // (SSRF). The handler below restricts requests to https and validates
+        // the actual IP being connected to (not just the literal hostname) at
+        // connect time via ConnectCallback, which prevents a DNS-rebinding
+        // bypass where the hostname resolves to a public IP at check time but
+        // a private one at connect time.
+        private static readonly System.Net.Http.HttpClient HttpClient = CreateSafeHttpClient();
+
+        private static System.Net.Http.HttpClient CreateSafeHttpClient()
+        {
+            var handler = new System.Net.Http.SocketsHttpHandler
+            {
+                ConnectCallback = async (context, cancellationToken) =>
+                {
+                    var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, cancellationToken);
+                    var safeAddress = addresses.FirstOrDefault(a => !IsBlockedAddress(a));
+                    if (safeAddress is null)
+                    {
+                        throw new InvalidOperationException("Refusing to connect: host has no public IP address.");
+                    }
+
+                    var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                    try
+                    {
+                        await socket.ConnectAsync(safeAddress, context.DnsEndPoint.Port, cancellationToken);
+                        return new NetworkStream(socket, ownsSocket: true);
+                    }
+                    catch
+                    {
+                        socket.Dispose();
+                        throw;
+                    }
+                }
+            };
+            return new System.Net.Http.HttpClient(handler);
+        }
+
+        /// <summary>
+        /// True for loopback, link-local (including the 169.254.169.254 cloud
+        /// metadata endpoint), and private/unique-local address ranges — the
+        /// set of destinations a *FromUrl download must never be allowed to
+        /// reach.
+        /// </summary>
+        private static bool IsBlockedAddress(IPAddress address)
+        {
+            if (address.IsIPv4MappedToIPv6)
+            {
+                address = address.MapToIPv4();
+            }
+
+            if (IPAddress.IsLoopback(address))
+            {
+                return true;
+            }
+
+            if (address.AddressFamily == AddressFamily.InterNetwork)
+            {
+                var b = address.GetAddressBytes();
+                return b[0] == 10                                 // 10.0.0.0/8
+                    || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)   // 172.16.0.0/12
+                    || (b[0] == 192 && b[1] == 168)                // 192.168.0.0/16
+                    || (b[0] == 169 && b[1] == 254)                // 169.254.0.0/16 (incl. cloud metadata)
+                    || b[0] == 0;                                  // 0.0.0.0/8
+            }
+
+            if (address.AddressFamily == AddressFamily.InterNetworkV6)
+            {
+                if (address.IsIPv6LinkLocal || address.IsIPv6SiteLocal)
+                {
+                    return true;
+                }
+
+                var b = address.GetAddressBytes();
+                return (b[0] & 0xfe) == 0xfc; // fc00::/7 unique local
+            }
+
+            return true; // unknown address family — deny by default
+        }
         private static readonly object NativePreloadLock = new();
         private static bool nativePreloadDone;
 
@@ -303,14 +383,24 @@ namespace DocLens
                 return false;
             }
 
+            if (!Uri.TryCreate(fileUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            {
+                errorMessage = $"Refusing to download {label}: only https URLs are allowed.";
+                return false;
+            }
+
             try
             {
-                bytes = HttpClient.GetByteArrayAsync(fileUrl).GetAwaiter().GetResult();
+                bytes = HttpClient.GetByteArrayAsync(uri).GetAwaiter().GetResult();
                 return true;
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                errorMessage = $"Failed to download {label} from {fileUrl}: {ex.Message}";
+                // Deliberately generic: the underlying exception (connection
+                // refused vs. timeout vs. DNS failure vs. HTTP status) would
+                // otherwise let a caller fingerprint internal network
+                // topology through this action.
+                errorMessage = $"Failed to download {label}.";
                 return false;
             }
         }
@@ -350,6 +440,19 @@ namespace DocLens
 
         private static string RunOcr(byte[] imageBytes, string language)
         {
+            // RapidOcrEngine (PP-OCRv6) reads printed and handwritten text
+            // in one pass and is tried first — it beat both Tesseract and
+            // TrOCR on a real handwritten form in side-by-side testing
+            // (docs/superpowers/plans/2026-09-11-rapidocr-handwriting.md).
+            // Tesseract remains as a fallback for the case RapidOcrEngine
+            // can't handle: model files missing at the configured
+            // ModelPath, or a script/language its dictionary doesn't cover.
+            var rapidOcrText = RapidOcrEngine.ReadText(imageBytes);
+            if (rapidOcrText is not null)
+            {
+                return rapidOcrText;
+            }
+
             EnsureLinuxNativeLibrariesLoaded();
             using var engine = new Tess.TesseractEngine(TessDataPath, language, Tess.EngineMode.Default);
             using var pix = Tess.Pix.LoadFromMemory(imageBytes);

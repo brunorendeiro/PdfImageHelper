@@ -6,11 +6,19 @@
 
   <ItemGroup>
     <None Include="..\..\src\DocLens\tessdata\**" LinkBase="tessdata" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\DocLens\rapidocr-models\**" LinkBase="rapidocr-models" CopyToOutputDirectory="PreserveNewest" />
+    <!-- RapidOcrNet's own build/RapidOcrNet.targets only fires for a
+         project that directly PackageReferences it (DocLens); it doesn't
+         re-run for this project's own $(TargetDir) even though the models
+         flow transitively via the DocLens ProjectReference. Copy the
+         bundled v5 classifier explicitly from the NuGet cache, same as
+         tessdata/rapidocr-models above. -->
+    <None Include="$(NuGetPackageRoot)rapidocrnet\4.2.0\models\v5\**" LinkBase="models\v5" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>

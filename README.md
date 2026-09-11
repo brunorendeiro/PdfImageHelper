@@ -40,7 +40,7 @@ documents that reliably crashed TEXTractor.
 
 | Action | Input | Output |
 |---|---|---|
-| `ReadTextFromPdf` | PDF bytes, password, OCR language | Text — native text layer where available, OCR (Tesseract) fallback per page otherwise |
+| `ReadTextFromPdf` | PDF bytes, password, OCR language | Text — native text layer where available, OCR fallback per page otherwise |
 | `ReadTextFromPdfFromUrl` | Same, but downloads the PDF from a URL first | Same |
 | `ReadTextFromImage` | Standalone image bytes (JPEG/PNG/TIFF/BMP/GIF/WEBP) | OCR text — same OCR path used internally for image-only PDF pages |
 | `ReadTextFromImageFromUrl` | Same, but downloads the image from a URL first | Same |
@@ -67,7 +67,27 @@ Wrong or missing password on an encrypted PDF returns a clear
 
 ### OCR quality
 
-Before OCR, images are deskewed (Leptonica's own skew estimator — already
+Every OCR call tries **RapidOcrNet** (PP-OCRv6 medium, ONNX models run via
+`Microsoft.ML.OnnxRuntime`) first, falling back to **Tesseract** only if
+RapidOcrNet's model files are missing or it produces no text at all — see
+`RapidOcrEngine.cs` and `DocLens.RunOcr`. This is what makes handwritten
+text (a name, a date, a note filled into a printed form) come back
+correctly in the *same* call as the printed text around it, instead of
+needing a separate action or engine choice — RapidOcrNet reads both in one
+pass. This was decided after side-by-side testing against a real
+handwritten medical certificate: Tesseract reads printed text well but
+turns handwriting into garbage; a transformer OCR model built for isolated
+clean handwriting lines (TrOCR) did *worse* than Tesseract on this kind of
+mixed printed-form-with-handwritten-fields document; RapidOcrNet/PaddleOCR
+got most fields right for both. Full writeup:
+`docs/superpowers/plans/2026-09-11-rapidocr-handwriting.md`.
+
+RapidOcrNet needs no native library compilation — unlike Tesseract/
+Leptonica (see "Linux native libraries" below), `Microsoft.ML.OnnxRuntime`
+ships its own official `linux-x64` binaries as a plain NuGet dependency.
+
+Before the Tesseract fallback runs (RapidOcrNet does its own preprocessing
+internally), images are deskewed (Leptonica's own skew estimator — already
 bundled, since it's what Tesseract itself depends on), upscaled (if their
 long edge is under ~2200px), and converted to grayscale. Deskewing only
 corrects rotation; if the estimator isn't confident there's a skew to fix,
@@ -93,7 +113,9 @@ photographing.
 src/DocLens/              The ODC External Library itself
   IDocLens.cs              Interface — the ODC-facing contract
   DocLens.cs                Implementation
+  RapidOcrEngine.cs         Primary OCR engine (PP-OCRv6 via RapidOcrNet/ONNX)
   tessdata/                Local-testing-only trained data (eng, por)
+  rapidocr-models/          Local-testing-only PP-OCRv6 ONNX models + dict
 
 test/DocLens.TestHarness/ Console harness — runs text extraction against
                             every PDF in Files/ and reports pass/fail
@@ -149,15 +171,24 @@ ships its own bundled native binaries (see below).
    root, per the [ODC External Libraries SDK](https://success.outsystems.com/documentation/outsystems_developer_cloud/building_apps/extend_your_apps_with_custom_code/)
    convention.
 
-3. **Trained data for OCR** — `eng.traineddata`/`por.traineddata` (from
-   [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast), ~6MB
-   combined) are bundled directly inside the library's own zip under
-   `tessdata/`, the same way the native `.so` files are — `dotnet publish`
-   copies them there automatically (see the `.csproj`), and
-   `TessDataPath` already defaults to `AppContext.BaseDirectory/tessdata`,
-   which resolves correctly since External Libraries run as their own
-   isolated Lambda function with their own bundled files. No separate
-   app-side resource setup needed.
+3. **Model files for OCR** — both the PP-OCRv6 ONNX models
+   (`rapidocr-models/PP-OCRv6_det_medium.onnx`,
+   `rapidocr-models/PP-OCRv6_rec_medium.onnx`,
+   `rapidocr-models/ppocrv6_dict.txt`, ~140MB combined) and the Tesseract
+   fallback's trained data (`eng.traineddata`/`por.traineddata` from
+   [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast), ~6MB)
+   are bundled directly inside the library's own zip, the same way the
+   native `.so` files are — `dotnet publish` copies them there
+   automatically (see the `.csproj`), and both `RapidOcrEngine.ModelPath`
+   and `TessDataPath` already default to paths under
+   `AppContext.BaseDirectory`, which resolve correctly since External
+   Libraries run as their own isolated Lambda function with their own
+   bundled files. No separate app-side resource setup needed. RapidOcrNet
+   also needs the PP-OCRv5 line-orientation classifier it bundles itself
+   (`models/v5/ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx`, copied
+   automatically by the NuGet package's own build target) — confirm it's
+   present in the publish output before zipping (see
+   `RapidOcrEngine.ClsModelPath`).
 
 4. **Upload and publish** the external library via the ODC Portal
    (*Integrate → External Logic → Create library*), or via the
@@ -209,12 +240,22 @@ the next ODC component with native dependencies.
 
 ## Known follow-ups
 
+- **RapidOcrNet on the real ODC/Lambda runtime is untested.** It's proven
+  locally on macOS/net10.0 against a real handwritten document (see
+  `docs/superpowers/plans/2026-09-11-rapidocr-handwriting.md`), but not yet
+  against the actual Amazon Linux 2023 Lambda environment. Given the
+  history with Tesseract/Leptonica on this exact runtime (see "Linux
+  native libraries" above), verify end-to-end on a real ODC tenant before
+  relying on it — `Microsoft.ML.OnnxRuntime`'s official `linux-x64`
+  binaries are far more mainstream than a from-source Tesseract build, so
+  this is expected to be low-risk, but "expected" isn't "confirmed" until
+  it's actually run there.
 - **.NET runtime version**: ODC flagged that .NET 8 will be discontinued
   Nov 10, 2026 (expected — that's .NET 8's normal LTS end-of-support date)
-  and recommends `net10.0`. `OutSystems.ExternalLibraries.SDK` already
-  supports `net10.0`; this just needs a rebuild with
-  `<TargetFramework>net10.0</TargetFramework>` and a republish once
-  convenient, well before the deadline.
+  and recommends `net10.0`. The project already targets
+  `<TargetFramework>net10.0</TargetFramework>` locally (not yet published
+  under that target) — republish once convenient, well before the
+  deadline.
 - A real crash was found in image-extraction logic on one large,
   complex PDF under local Docker/QEMU emulation testing. Raw
   image-extraction (`ExtractImagesFromPdf`) was removed from the public

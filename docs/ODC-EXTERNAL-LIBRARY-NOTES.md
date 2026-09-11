@@ -496,3 +496,45 @@ alterar o código de produção — mas também não deve ser ignorado sem
 verificação. O teste decisivo é sempre contra o ambiente real, nunca
 contra a emulação local isolada. Já é a segunda vez nesta sessão que este
 padrão exato acontece (ver secção 10 sobre o runtime AL2023 vs Debian).
+
+## 16. OCR de manuscritos via ONNX Runtime (RapidOcrNet/PP-OCRv6) — sem
+compilação nativa, mas com um limite de tamanho a respeitar
+
+Contexto completo da decisão em
+`docs/superpowers/plans/2026-09-11-rapidocr-handwriting.md`: o Tesseract
+lê bem texto impresso mas destrói texto manuscrito; testado lado a lado
+contra um documento real (certidão médica com nome/datas/condição escritos
+à mão), o PaddleOCR (mesma família de modelos do RapidOcrNet) leu a maioria
+dos campos manuscritos corretamente, enquanto um modelo transformer
+dedicado a manuscrito (TrOCR) teve resultados piores que o próprio
+Tesseract neste tipo de documento — está otimizado para linhas isoladas
+limpas, não para campos preenchidos por cima de pontilhado impresso.
+
+**A grande vantagem sobre o Tesseract**: `Microsoft.ML.OnnxRuntime` (a
+dependência do pacote `RapidOcrNet`) publica os seus próprios binários
+nativos oficiais `linux-x64` — nada da dor da secção 6-10 deste documento
+(compilar `libtesseract`/`liblept` de raiz para AL2023, redirecionar
+`libdl`, pré-carregar `.so` manualmente). É só mais um pacote NuGet normal.
+
+**A armadilha em que quase caí — tamanho do modelo vs. limite de upload**:
+o preset "medium" do PP-OCRv6 (o que dá melhor qualidade, usado nos testes
+iniciais) pesa **~138MB** (62MB detector + 76MB reconhecedor) só em
+modelos ONNX. Isso não cabe de forma nenhuma no limite real do Portal ODC
+documentado na secção 2 deste ficheiro (**90MB** por zip, e a ferramenta
+MCP só aceita 50MB). A solução foi trocar para o preset "small" (~10MB
+detector + ~21MB reconhecedor = ~31MB) — que por coincidência é também a
+configuração por omissão da própria biblioteca Python `rapidocr`, logo não
+é uma escolha exótica — testado lado a lado e sem perda de qualidade
+percetível no documento de teste. **Lição**: ao escolher um modelo/asset
+externo para embutir numa External Library, verificar sempre o tamanho
+final combinado contra o limite real do Portal *antes* de investir tempo a
+integrar a versão "melhor" — o preset mais pesado pode simplesmente não
+ser deployável.
+
+**Por testar ainda**: esta integração está confirmada a funcionar
+localmente (macOS, `net10.0`, teste real contra o documento manuscrito),
+mas **nunca foi testada contra o runtime real AL2023 Lambda do ODC**. Dado
+o histórico da secção 10 (diferenças reais entre Debian local e AL2023 em
+produção), isto deve ser verificado antes de confiar na integração em
+produção — mesmo sendo `Microsoft.ML.OnnxRuntime` um pacote muito mais
+mainstream e testado em Linux do que uma compilação Tesseract feita à mão.
