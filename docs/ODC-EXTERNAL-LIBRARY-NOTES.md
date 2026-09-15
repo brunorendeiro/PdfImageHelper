@@ -53,7 +53,7 @@ por ler documentação.
 ## 3. Compilar para o runtime real do ODC (Linux x64), não para o teu Mac
 
 ```bash
-dotnet publish -c Release -r linux-x64 --self-contained false -o <pasta>
+dotnet publish -c Release -r linux-x64 --self-contained false
 ```
 
 Isto copia automaticamente os assets nativos **RID-específicos** de
@@ -63,10 +63,10 @@ que seguem a convenção NuGet `runtimes/{rid}/native/`. Nem todos seguem.
 
 ## 4. Pacotes NuGet que NÃO trazem binários nativos Linux/macOS — validar sempre
 
-O pacote `Tesseract` (charlesw, wrapper C# para o motor Tesseract OCR) só
-traz `.dll` do **Windows**. Nada para Linux nem macOS. Isto só se descobre
-a olhar para dentro do `.nupkg` (`unzip -l pacote.nupkg | grep runtime`)
-— a página do NuGet e o README não avisam disto claramente.
+O pacote `Tesseract` (charlesw, wrapper C# para o motor Tesseract OCR)
+só traz `.dll` do **Windows**. Nada para Linux nem macOS. Isto só se
+descobre a olhar para dentro do `.nupkg` (`unzip -l pacote.nupkg | grep
+runtime`) — a página do NuGet e o README não avisam disto claramente.
 
 **Regra geral**: antes de assumir que um pacote funciona no ambiente do
 ODC (Linux), verificar sempre:

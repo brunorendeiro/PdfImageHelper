@@ -13,7 +13,8 @@ namespace DocLens
     /// straight to a JPEG decoder and crash ("Failed to load image from
     /// memory"). This library always inflates the outer filter first.
     ///
-    /// Supports password-protected PDFs and falls back to OCR (Tesseract)
+    /// Supports password-protected PDFs and falls back to OCR (RapidOcrNet,
+    /// printed and handwritten text, with Tesseract as a fallback engine)
     /// for pages that are scanned images with no text layer, so the text
     /// output contract matches what a "read this document" action should
     /// always return, regardless of whether the source PDF has real text.
@@ -31,7 +32,7 @@ namespace DocLens
         /// text regardless of how the PDF was produced.
         /// </summary>
         [OSAction(
-            Description = "Extracts text from a PDF. Uses the PDF's native text layer where available, and falls back to OCR (Tesseract) for pages that are scanned images without a text layer.",
+            Description = "Extracts text from a PDF. Uses the PDF's native text layer where available, and falls back to OCR (RapidOcrNet, printed and handwritten text; Tesseract as fallback) for pages that are scanned images without a text layer.",
             ReturnName = "Success",
             ReturnType = OSDataType.Boolean)]
         bool ReadTextFromPdf(
@@ -41,7 +42,7 @@ namespace DocLens
             string password,
             [OSParameter(DataType = OSDataType.Text, Description = "Original file name, used only to make error messages easier to trace back to a specific document.")]
             string fileName,
-            [OSParameter(DataType = OSDataType.Text, Description = "Tesseract OCR language code(s) to use for pages without a text layer, e.g. \"eng\", \"por\" or \"eng+por\". Leave empty to use the default (eng+por). Only matters when a page needs OCR; ignored for pages with a native text layer.")]
+            [OSParameter(DataType = OSDataType.Text, Description = "Tesseract OCR language code(s) to use for pages without a text layer, e.g. \"eng\", \"por\" or \"eng+por\". Leave empty to use the default (eng+por). Only affects the Tesseract fallback path (RapidOcrNet, tried first, is multilingual and ignores this parameter); ignored for pages with a native text layer.")]
             string ocrLanguage,
             [OSParameter(DataType = OSDataType.Text, Description = "The extracted text, one page per block, in reading order as stored in the PDF.")]
             out string text,
@@ -56,7 +57,7 @@ namespace DocLens
         /// data.
         /// </summary>
         [OSAction(
-            Description = "Same as ReadTextFromPdf, but downloads the PDF from a URL instead of receiving it inline. Use this for files already stored externally or that may exceed the 5.5MB inline payload limit.",
+            Description = "Same as ReadTextFromPdf (including OCR via RapidOcrNet with Tesseract fallback for scanned pages), but downloads the PDF from a URL instead of receiving it inline. Use this for files already stored externally or that may exceed the 5.5MB inline payload limit.",
             ReturnName = "Success",
             ReturnType = OSDataType.Boolean)]
         bool ReadTextFromPdfFromUrl(
@@ -66,7 +67,7 @@ namespace DocLens
             string password,
             [OSParameter(DataType = OSDataType.Text, Description = "Original file name, used only to make error messages easier to trace back to a specific document.")]
             string fileName,
-            [OSParameter(DataType = OSDataType.Text, Description = "Tesseract OCR language code(s) to use for pages without a text layer, e.g. \"eng\", \"por\" or \"eng+por\". Leave empty to use the default (eng+por). Only matters when a page needs OCR; ignored for pages with a native text layer.")]
+            [OSParameter(DataType = OSDataType.Text, Description = "Tesseract OCR language code(s) to use for pages without a text layer, e.g. \"eng\", \"por\" or \"eng+por\". Leave empty to use the default (eng+por). Only affects the Tesseract fallback path (RapidOcrNet, tried first, is multilingual and ignores this parameter); ignored for pages with a native text layer.")]
             string ocrLanguage,
             [OSParameter(DataType = OSDataType.Text, Description = "The extracted text, one page per block, in reading order as stored in the PDF.")]
             out string text,
@@ -82,7 +83,7 @@ namespace DocLens
         /// first.
         /// </summary>
         [OSAction(
-            Description = "Extracts text from a standalone image (JPEG, PNG, TIFF, BMP, GIF, WEBP) via OCR (Tesseract). Use this when the input is already an image rather than a PDF.",
+            Description = "Extracts text from a standalone image (JPEG, PNG, TIFF, BMP, GIF, WEBP) via OCR (RapidOcrNet, printed and handwritten text; Tesseract as fallback). Use this when the input is already an image rather than a PDF.",
             ReturnName = "Success",
             ReturnType = OSDataType.Boolean)]
         bool ReadTextFromImage(
@@ -90,7 +91,7 @@ namespace DocLens
             byte[] image,
             [OSParameter(DataType = OSDataType.Text, Description = "Original file name, used only to make error messages easier to trace back to a specific document.")]
             string fileName,
-            [OSParameter(DataType = OSDataType.Text, Description = "Tesseract OCR language code(s), e.g. \"eng\", \"por\" or \"eng+por\". Leave empty to use the default (eng+por).")]
+            [OSParameter(DataType = OSDataType.Text, Description = "Tesseract OCR language code(s), e.g. \"eng\", \"por\" or \"eng+por\". Leave empty to use the default (eng+por). Only affects the Tesseract fallback path (RapidOcrNet, tried first, is multilingual and ignores this parameter).")]
             string ocrLanguage,
             [OSParameter(DataType = OSDataType.Text, Description = "The extracted text.")]
             out string text,
@@ -105,7 +106,7 @@ namespace DocLens
         /// data.
         /// </summary>
         [OSAction(
-            Description = "Same as ReadTextFromImage, but downloads the image from a URL instead of receiving it inline. Use this for files already stored externally or that may exceed the 5.5MB inline payload limit.",
+            Description = "Same as ReadTextFromImage (including OCR via RapidOcrNet with Tesseract fallback), but downloads the image from a URL instead of receiving it inline. Use this for files already stored externally or that may exceed the 5.5MB inline payload limit.",
             ReturnName = "Success",
             ReturnType = OSDataType.Boolean)]
         bool ReadTextFromImageFromUrl(
@@ -113,7 +114,7 @@ namespace DocLens
             string fileUrl,
             [OSParameter(DataType = OSDataType.Text, Description = "Original file name, used only to make error messages easier to trace back to a specific document.")]
             string fileName,
-            [OSParameter(DataType = OSDataType.Text, Description = "Tesseract OCR language code(s), e.g. \"eng\", \"por\" or \"eng+por\". Leave empty to use the default (eng+por).")]
+            [OSParameter(DataType = OSDataType.Text, Description = "Tesseract OCR language code(s), e.g. \"eng\", \"por\" or \"eng+por\". Leave empty to use the default (eng+por). Only affects the Tesseract fallback path (RapidOcrNet, tried first, is multilingual and ignores this parameter).")]
             string ocrLanguage,
             [OSParameter(DataType = OSDataType.Text, Description = "The extracted text.")]
             out string text,

@@ -67,7 +67,7 @@ Wrong or missing password on an encrypted PDF returns a clear
 
 ### OCR quality
 
-Every OCR call tries **RapidOcrNet** (PP-OCRv6 medium, ONNX models run via
+Every OCR call tries **RapidOcrNet** (PP-OCRv6 small, ONNX models run via
 `Microsoft.ML.OnnxRuntime`) first, falling back to **Tesseract** only if
 RapidOcrNet's model files are missing or it produces no text at all — see
 `RapidOcrEngine.cs` and `DocLens.RunOcr`. This is what makes handwritten
@@ -172,9 +172,12 @@ ships its own bundled native binaries (see below).
    convention.
 
 3. **Model files for OCR** — both the PP-OCRv6 ONNX models
-   (`rapidocr-models/PP-OCRv6_det_medium.onnx`,
-   `rapidocr-models/PP-OCRv6_rec_medium.onnx`,
-   `rapidocr-models/ppocrv6_dict.txt`, ~140MB combined) and the Tesseract
+   (`rapidocr-models/PP-OCRv6_det_small.onnx`,
+   `rapidocr-models/PP-OCRv6_rec_small.onnx`,
+   `rapidocr-models/ppocrv6_dict.txt`, ~31MB combined — the "medium" preset
+   was tried first but at ~138MB doesn't fit the ODC Portal's 90MB library
+   upload limit once tessdata/native libs are added; see
+   `docs/ODC-EXTERNAL-LIBRARY-NOTES.md` section 16) and the Tesseract
    fallback's trained data (`eng.traineddata`/`por.traineddata` from
    [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast), ~6MB)
    are bundled directly inside the library's own zip, the same way the

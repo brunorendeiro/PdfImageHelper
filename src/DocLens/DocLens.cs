@@ -24,15 +24,13 @@ namespace DocLens
         /// <summary>
         /// Folder containing the Tesseract .traineddata files (eng.traineddata,
         /// por.traineddata, ...). Defaults to a "tessdata" folder next to this
-        /// assembly, which is how the local test harness ships them.
-        ///
-        /// When packaged as an ODC External Library, .traineddata files can't
-        /// be shipped as plain assembly content the way they are here locally
-        /// — they need to be added as ODC App resources (renamed with a .bin
-        /// extension and set to "Deploy to Target Directory", same as
-        /// TEXTractor documents), then downloaded to a local path at runtime
-        /// before constructing this engine. Point TessDataPath at that local
-        /// path once you wire that up.
+        /// assembly — both the local test harness and the real ODC deployment
+        /// ship the files this way (bundled straight into the library's own
+        /// zip via DocLens.csproj's CopyToOutputDirectory item), not via ODC
+        /// App resources. See docs/ODC-EXTERNAL-LIBRARY-NOTES.md section 11
+        /// for why the App-resources approach (an app-side mechanism) was
+        /// ruled out for an External Library, which runs as its own isolated
+        /// Lambda function.
         /// </summary>
         public static string TessDataPath { get; set; } =
             Path.Combine(AppContext.BaseDirectory, "tessdata");
